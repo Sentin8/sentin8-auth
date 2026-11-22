@@ -1239,6 +1239,25 @@ graph TD
    OP under test MUST be publicly reachable from the suite AND from
    the internet - the `public` rig domain mode (§9a.2 item 2c) with
    its LE-signed leaf is the prerequisite (the portproxy collateral).
+
+   **The client registrations are target-bound, so switching targets
+   requires a re-seed.** A rig-seeded client is registered with
+   `https://localhost.emobix.co.uk:8443/test/a/<alias>/callback`;
+   when the hosted suite instead sends
+   `https://www.certification.openid.net/test/a/<alias>/callback`, the
+   OP correctly refuses it and PAR answers `400 invalid_request`
+   ("redirect_uri is not registered for this client"). Every family
+   therefore re-seeds under the target that will drive it:
+
+   ```
+   CONFORMANCE_SUITE_TARGET=hosted \
+     bash conformance/conformance-seed-all.sh <family ...>
+   ```
+
+   The seed mints fresh client ids whose registered callback matches
+   the target, so the two postures never share a client. A family's
+   environment is the unit of this switch: the same env cannot serve
+   both targets at once.
 5. **TTL discipline.** Temporary tokens expire after 24h - a battery
    either mints fresh each day (the bootstrap helper re-runs in
    minutes) or holds a permanent token the operator deletes after the
@@ -1250,6 +1269,17 @@ graph TD
    the campaign rule (§9a.10 no-skip + §9a.11 warning-zero) and the
    submission packet (runbook step 7) read identical shapes from both
    targets.
+
+**A spec is never run bare.** Every family owns an environment
+(`CONFORMANCE_ENV_SLUG` + `CONFORMANCE_ALIAS` + `CONFORMANCE_PROFILE`,
+§9a.2 profile-per-env), and the battery runner exports that triple
+before invoking a spec. Invoking `npx playwright test <spec>` directly
+falls back to the `cert` env and the standard profile, so the suite
+discovers `auth.cert.<domain>` instead of the family's own host and
+then reports a plausible but false gap (for example "Couldn't find
+pushed_authorization_request_endpoint" against a host that advertises
+it perfectly well). Direct invocation is only meaningful with the
+triple exported alongside the target.
 
 **Deliberately not supported:** driving the Google/GitLab login
 headlessly (fragile + a ToS minefield - the sign-in is the operator's
