@@ -1671,6 +1671,14 @@ pub async fn discovery(
             "eudi.pid.1.jwt.keyattest".into(),
             "eudi.pid.1.attestation.keyattest".into(),
             "eudi.pid.1.jwt_and_attestation.keyattest".into(),
+            // The mso_mdoc configurations' scopes (the mdoc variant of
+            // the PID + the ISO mDL) - every advertised scope is
+            // mintable end-to-end by the credential endpoint, and a
+            // scope the suite requests MUST be advertised or
+            // `CheckDiscEndpointScopesSupportedContainsRequestedScopes`
+            // raises RFC8414-2/OIDCD-3 (it did, for `eudi.pid.mdoc.1`).
+            "eudi.pid.mdoc.1".into(),
+            "mdl.mdoc.1".into(),
             "openid.example.cert.1".into(),
         ],
         subject_types_supported: vec!["public".into(), "pairwise".into()],
@@ -1938,6 +1946,12 @@ pub struct SecurityProfile {
     pub issuance_leaf_pem: String,
     /// The issuer issuance CA chain (PEM) for the HAIP x5c; empty = plain form.
     pub issuance_chain_pem: String,
+    /// The mdoc DS certificate's CRL (§9a.19x): the env's ISSUANCE CA's
+    /// v2 CRL (standard base64 DER), minted by the seed (the CA key
+    /// holder) and served at `GET /oauth/credentials/issuance-crl` -
+    /// the ISO CRL profile requires the CRL's issuer to equal the DS
+    /// certificate's issuer. Empty = no profile CRL.
+    pub issuance_crl_der_b64: String,
 }
 
 impl Default for SecurityProfile {
@@ -1961,6 +1975,7 @@ impl Default for SecurityProfile {
             client_attestation_issuer: String::new(),
             issuance_leaf_pem: String::new(),
             issuance_chain_pem: String::new(),
+            issuance_crl_der_b64: String::new(),
         }
     }
 }
@@ -2105,7 +2120,8 @@ async fn fetch_profile_row(
         r#"SELECT profile, require_par, require_mtls, require_jarm, require_dpop, require_pkce,
                   require_http_signatures, require_jwt_introspection, require_iss, signing_alg,
                   allow_client_attestation, client_attestation_trust_anchor_pem,
-                  client_attestation_issuer, issuance_leaf_pem, issuance_chain_pem
+                  client_attestation_issuer, issuance_leaf_pem, issuance_chain_pem,
+                  issuance_crl_der_b64
            FROM auth.security_profiles
            WHERE scope = $1
              AND (org_id IS NOT DISTINCT FROM $2)
@@ -2137,6 +2153,7 @@ async fn fetch_profile_row(
         client_attestation_issuer: r.client_attestation_issuer,
         issuance_leaf_pem: r.issuance_leaf_pem,
         issuance_chain_pem: r.issuance_chain_pem,
+        issuance_crl_der_b64: r.issuance_crl_der_b64,
     })
 }
 
@@ -2262,6 +2279,11 @@ pub struct UpdateSecurityProfileRequest {
     #[serde(default)]
     /// The issuer issuance CA chain (PEM) for the HAIP x5c; empty = plain form.
     pub issuance_chain_pem: Option<String>,
+    /// The mdoc DS certificate's CRL (§9a.19x): the env's ISSUANCE CA's
+    /// v2 CRL (standard base64 DER, minted by the seed - the CA key
+    /// holder); served at `GET /oauth/credentials/issuance-crl`.
+    #[serde(default)]
+    pub issuance_crl_der_b64: Option<String>,
 }
 
 /// `GET /v1/security-profile` - return the effective security profile for
@@ -2444,7 +2466,8 @@ pub async fn put_security_profile_api(
                   require_http_signatures, require_jwt_introspection, require_iss,
                   max_token_lifetime, refresh_rotation, profile, signing_alg,
                   allow_client_attestation, client_attestation_trust_anchor_pem,
-                  client_attestation_issuer, issuance_leaf_pem, issuance_chain_pem
+                  client_attestation_issuer, issuance_leaf_pem, issuance_chain_pem,
+                  issuance_crl_der_b64
            FROM security_profiles
            WHERE scope = $1
              AND (org_id IS NOT DISTINCT FROM $2)
@@ -2458,7 +2481,7 @@ pub async fn put_security_profile_api(
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let (e_par, e_mtls, e_jarm, e_dpop, e_pkce, e_hsigs, e_ji, e_iss, e_max, e_rot,
-         e_profile, e_alg, e_attest, e_anchor, e_att_iss, e_leaf, e_chain) =
+         e_profile, e_alg, e_attest, e_anchor, e_att_iss, e_leaf, e_chain, e_crl) =
         existing.map(|r| {
             (
                 r.require_par,
@@ -2478,6 +2501,7 @@ pub async fn put_security_profile_api(
                 r.client_attestation_issuer,
                 r.issuance_leaf_pem,
                 r.issuance_chain_pem,
+                r.issuance_crl_der_b64,
             )
         })
         .unwrap_or((
@@ -2498,6 +2522,7 @@ pub async fn put_security_profile_api(
             String::new(),
             String::new(),
             String::new(),
+            String::new(),
         ));
 
     let row = sqlx::query!(
@@ -2509,9 +2534,9 @@ pub async fn put_security_profile_api(
                 max_token_lifetime, refresh_rotation, signing_alg,
                 allow_client_attestation, client_attestation_trust_anchor_pem,
                 client_attestation_issuer, issuance_leaf_pem,
-                issuance_chain_pem)
+                issuance_chain_pem, issuance_crl_der_b64)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-                   $15, $16, $17, $18, $19, $20)
+                   $15, $16, $17, $18, $19, $20, $21)
            ON CONFLICT (scope, org_id, env_id)
            DO UPDATE SET
                profile = EXCLUDED.profile,
@@ -2532,6 +2557,7 @@ pub async fn put_security_profile_api(
                client_attestation_issuer = EXCLUDED.client_attestation_issuer,
                issuance_leaf_pem = EXCLUDED.issuance_leaf_pem,
                issuance_chain_pem = EXCLUDED.issuance_chain_pem,
+               issuance_crl_der_b64 = EXCLUDED.issuance_crl_der_b64,
                updated_at = now()
            RETURNING
                scope, org_id, env_id, profile,
@@ -2561,6 +2587,7 @@ pub async fn put_security_profile_api(
         req.client_attestation_issuer.clone().unwrap_or(e_att_iss),
         req.issuance_leaf_pem.clone().unwrap_or(e_leaf),
         req.issuance_chain_pem.clone().unwrap_or(e_chain),
+        req.issuance_crl_der_b64.clone().unwrap_or(e_crl),
     )
     .fetch_one(&mut *tx)
     .await

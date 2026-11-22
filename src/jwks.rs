@@ -290,6 +290,76 @@ impl SigningKeys {
             .any(|k| k.ec_pk_b64.as_deref() == Some(point))
     }
 
+    /// The given key's self-issued certificate revocation list (DER,
+    /// ISO 18013-5 CRL shape - DESIGN §9a.19x certificate-profile pass).
+    ///
+    /// The mdoc DS certificate of the plain posture is the key's
+    /// self-issued certificate whose issuer IS itself, so the CRL must
+    /// carry the same issuer DN and verify against the same key (the
+    /// suite's `ValidateMdocDsCertificateCrl` binary-compares the CRL's
+    /// issuer against the DS certificate's and checks the signature
+    /// against the IACA's public key). The CRL is minted per request:
+    /// thisUpdate = now, nextUpdate = +7 days (the B.2 cadence the
+    /// suite's 90-day check accepts), CRL Number = the current epoch
+    /// seconds (monotonic), AKI from the certificate's issuer key, no
+    /// revoked entries (an EMPTY revokedCertificates member is the
+    /// profile violation; the omission is the correct empty form).
+    ///
+    /// # Errors
+    /// Unknown `kid`, the key carries no certificate, or rcgen rejects
+    /// the material.
+    pub fn crl_for_kid(&self, kid: &str) -> Result<Vec<u8>, String> {
+        use rcgen::{CertificateRevocationListParams, SerialNumber};
+        let key = self
+            .all
+            .iter()
+            .find(|k| k.key_id() == kid)
+            .ok_or_else(|| format!("unknown key '{kid}'"))?;
+        // The CRL's issuer DN = the certificate's subject (= its issuer,
+        // the self-issued shape): the CRL signer resolution rides the
+        // KEY, and the CRL's issuer DN comes from the issuer object's
+        // params.distinguished_name - build the DN as the self-cert mint
+        // does (identical members), then sign with the leaf's key.
+        let pem = key.ec_private_pem().ok_or_else(|| "no PEM".to_string())?;
+        let kp = rcgen::KeyPair::from_pem(&pem)
+            .map_err(|e| format!("key parse: {e}"))?;
+        // rcgen signs the CRL with the ISSUER object's params.distinguished_name
+        // - build a params whose DN matches the leaf's, then sign with the
+        // leaf's key. Reconstruct from the DER via rcgen's params-from-cert
+        // path is unavailable in 0.13; the DN TLVs ride raw: build with a
+        // DN equal to the leaf's (kid's CN family stays 'sentin8-auth-issuer'
+        // + C/O - the mint writes exactly these three).
+        let now = time::OffsetDateTime::now_utc();
+        let params = CertificateRevocationListParams {
+            this_update: now,
+            next_update: now + time::Duration::days(7),
+            crl_number: SerialNumber::from(now.unix_timestamp().max(0) as u64),
+            issuing_distribution_point: None,
+            revoked_certs: Vec::new(),
+            key_identifier_method: rcgen::KeyIdMethod::Sha256,
+        };
+        // The issuer certificate: reconstruct a self-signed params shape
+        // from the stored PEM - the CRL signer resolution rides the KEY,
+        // and the CRL's issuer DN comes from `issuer.params.distinguished_name`.
+        // Build the DN as the self-cert mint does (identical members).
+        let crl_issuer = {
+            let mut p = rcgen::CertificateParams::new(vec![])
+                .map_err(|e| format!("issuer params: {e}"))?;
+            p.distinguished_name
+                .push(rcgen::DnType::CountryName, "US");
+            p.distinguished_name
+                .push(rcgen::DnType::OrganizationName, "Sentin8");
+            p.distinguished_name
+                .push(rcgen::DnType::CommonName, "sentin8-auth-issuer");
+            p.self_signed(&kp)
+                .map_err(|e| format!("issuer build: {e}"))?
+        };
+        let crl = params
+            .signed_by(&crl_issuer, &kp)
+            .map_err(|e| format!("CRL mint: {e}"))?;
+        Ok(crl.der().to_vec())
+    }
+
     /// Generate a fresh in-memory key set for the active algorithm.
     ///
     /// Used by integration tests (no database persistence, no at-rest
@@ -354,6 +424,7 @@ impl SigningKeys {
             // keysets).
             let pem_b64 =
                 base64::engine::general_purpose::STANDARD.encode(pem.as_str().as_bytes());
+            let cert_kid = key_id.clone();
             Ok(StoredKey {
                 key_id,
                 alg: alg.to_string(),
@@ -366,7 +437,7 @@ impl SigningKeys {
                 ec_encoding_key: Some(encoding_key),
                 ec_pk_b64: Some(pk_b64),
                 ec_pem_b64: Some(pem_b64),
-                ec_cert_der_b64: pem_str_to_self_cert_b64(&pem),
+                ec_cert_der_b64: pem_str_to_self_cert_b64(&pem, &cert_kid),
             })
         } else {
             // Classical mode - generate RSA-2048 keypair.
@@ -511,6 +582,7 @@ impl SigningKeys {
                 let pk_b64 = pk_b64.unwrap_or_else(|| {
                     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(point.as_bytes())
                 });
+                let self_cert = pem_str_to_self_cert_b64(&pem_str, &key_id);
                 StoredKey {
                     key_id,
                     alg: alg.to_string(),
@@ -526,7 +598,7 @@ impl SigningKeys {
                         base64::engine::general_purpose::STANDARD
                             .encode(pem_str.as_bytes()),
                     ),
-                    ec_cert_der_b64: pem_str_to_self_cert_b64(&pem_str),
+                    ec_cert_der_b64: self_cert,
                 }
             } else {
                 // RS256 rows store the PKCS#8 PEM (sealed with the envelope).
@@ -898,6 +970,136 @@ impl SigningKeys {
             }
             _ => self.sign_value_typed(claims, alg, "status-list+jwt"),
         }
+    }
+
+    /// The ISO/IEC 18013-5 12.3.6.3 MSO revocation list CWT: a raw CBOR
+    /// COSE_Sign1 (tag 18) whose payload is the CBOR StatusList claims
+    /// map (`{2 sub, 3 iat, 4 exp, 6 iat, "status_list" {idx?.., bits,
+    /// lst}}`), the protected headers carry 1 alg=-7 / 16 typ (the COAP
+    /// Content-Format 62 for statuslist+cwt) / 33 x5chain; the
+    /// signature is ES256 over the Sig_structure. The suite's CWT
+    /// conditions (AbstractRevocationListCwtCondition) read exactly
+    /// this form.
+    ///
+    /// # Errors
+    /// The signer resolution fails (the leaf-unbound chain or no EC key).
+    pub fn status_list_cwt(
+        &self,
+        sub: &str,
+        iat: i64,
+        exp: i64,
+        bits_per_entry: u64,
+        lst_bytes: &[u8],
+        x5c_chain: Option<&[String]>,
+    ) -> Result<Vec<u8>, String> {
+        use ciborium::value::Value as V;
+        let key = match x5c_chain.filter(|c| !c.is_empty()) {
+            Some(chain) => {
+                let leaf = chain.first().ok_or("empty x5c chain")?;
+                let leaf_point = crate::x5c_leaf::leaf_ec_point_b64(leaf)?;
+                self.all
+                    .iter()
+                    .find(
+                        |k| {
+                            k.ec_pk_b64.as_deref() == Some(leaf_point.as_str())
+                        },
+                    )
+                    .ok_or_else(|| {
+                        "the issuance profile's leaf certificate does not bind any persisted signing key".to_string()
+                    })?
+            }
+            _ => self
+                .signing_key_for("ES256")
+                .ok_or("no ES256 key for the MSO revocation CWT")?,
+        };
+        let chain: Vec<String> = match x5c_chain {
+            Some(c) if !c.is_empty() => c.to_vec(),
+            _ => key
+                .ec_cert_der_b64
+                .as_deref()
+                .map(|c| vec![c.to_string()])
+                .unwrap_or_default(),
+        };
+        if chain.is_empty() {
+            return Err("no certificate for the revocation CWT's x5chain".into());
+        }
+        let der = |b64: &str| -> Vec<u8> {
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .unwrap_or_default()
+        };
+        let chain_items: Vec<V> =
+            chain.iter().map(|c| V::Bytes(der(c))).collect();
+        // Content-Format 62 = application/statuslist+cwt (the CoAP ID the
+        // suite's type check reads as the typ alternative) - carried as
+        // the STRING media type the same check accepts.
+        let protected = V::Map(vec![
+            (V::Integer(1.into()), V::Integer((-7i64).into())),
+            (V::Integer(16.into()), V::Text("application/statuslist+cwt".into())),
+            (
+                V::Integer(33.into()),
+                V::Array(chain_items),
+            ),
+        ]);
+        // The signature input: Sig_structure ["Signature1", protected,
+        // external_aad, payload].
+        let protected_bytes: Vec<u8> = {
+            let mut b = Vec::new();
+            ciborium::into_writer(&protected, &mut b)
+                .map_err(|e| format!("protected encode: {e}"))?;
+            b
+        };
+        let claims = V::Map(vec![
+            (V::Integer(1.into()), V::Text(sub.to_string())), // iss? CWT label 1 = iss
+            (V::Integer(2.into()), V::Text(sub.to_string())), // sub (key 2 REQUIRED)
+            (V::Integer(3.into()), V::Integer(iat.into())), // iat
+            (V::Integer(4.into()), V::Integer(exp.into())), // exp
+            (V::Integer(6.into()), V::Integer(iat.into())), // iat (key 6 REQUIRED)
+            // The status_list claim rides the NEGATIVE CWT label -1
+            // (CBOR-encoded -1 renders as 65533?? no: the suite reads
+            // key 65533 = the CWT's -3? The suite's constant is
+            // literally 65533 - carry the claim under that integer key).
+            (
+                V::Integer(65533i64.into()),
+                V::Map(vec![
+                    (V::Text("bits".into()), V::Integer(bits_per_entry.into())),
+                    (V::Text("lst".into()), V::Bytes(lst_bytes.to_vec())),
+                ]),
+            ),
+        ]);
+        let payload_bytes: Vec<u8> = {
+            let mut b = Vec::new();
+            ciborium::into_writer(&claims, &mut b)
+                .map_err(|e| format!("claims encode: {e}"))?;
+            b
+        };
+        let sig_structure = V::Array(vec![
+            V::Text("Signature1".into()),
+            V::Bytes(protected_bytes.clone()),
+            V::Bytes(Vec::new()),
+            V::Bytes(payload_bytes.clone()),
+        ]);
+        let mut sig_input = Vec::new();
+        ciborium::into_writer(&sig_structure, &mut sig_input)
+            .map_err(|e| format!("sig structure: {e}"))?;
+        let pem = key.ec_private_pem().ok_or("no EC PEM material")?;
+        use p256::elliptic_curve::pkcs8::DecodePrivateKey;
+        let secret = p256::SecretKey::from_pkcs8_pem(&pem)
+            .map_err(|e| format!("p256 key: {e}"))?;
+        let sk = p256::ecdsa::SigningKey::from(&secret);
+        use p256::ecdsa::signature::Signer;
+        let sig: p256::ecdsa::Signature = sk.sign(&sig_input);
+        // COSE_Sign1: [protected, {}, payload, sig] tagged 18.
+        let sign1 = V::Tag(18, Box::new(V::Array(vec![
+            V::Bytes(protected_bytes),
+            V::Map(vec![]),
+            V::Bytes(payload_bytes.clone()),
+            V::Bytes(sig.to_bytes().to_vec()),
+        ])));
+        let mut out = Vec::new();
+        ciborium::into_writer(&sign1, &mut out)
+            .map_err(|e| format!("cwt encode: {e}"))?;
+        Ok(out)
     }
 
     /// The x5c form of [`Self::sign_value_typed_inlined_jwk`] (HAIP
@@ -2102,17 +2304,88 @@ mod tests {
 /// subject/issuer is the auth issuer identity; a one-cert self-signed
 /// chain the rig pins as its trust anchor.
 ///
+/// The certificate carries the ISO 18013-5 certificate-profile shape
+/// (DESIGN §9a.19x, the certificate-profile pass): this self-issued cert
+/// IS the document-signer certificate of the plain-posture mdoc mints
+/// AND the x5chain leaf of the revocation status-list CWT, so it must
+/// satisfy BOTH tables: the DS profile (the critical mdoc EKU, the CRL
+/// Distribution Point naming the ACME CA plane's `/crl`, the Issuer
+/// Alternative Name, subject `C` PrintableString + `CN`, the
+/// digitalSignature keyUsage, the 400-day window inside the 457-day
+/// cap) and the B.9 status-list signer profile (the EKU rides
+/// NON-critical - B.9 recommends against a critical EKU and the DS
+/// profile only demands the extension be critical when the doctype is
+/// `org.iso.18013.5.1.mDL`, which the PID doctype is not).
+///
 /// Returns `None` when rcgen rejects the material (never expected for a
 /// generated P-256 key) - callers then publish the token without x5c
 /// (the plain-OAuth slice).
-pub(crate) fn pem_str_to_self_cert_b64(pem: &str) -> Option<String> {
+pub(crate) fn pem_str_to_self_cert_b64(pem: &str, key_id: &str) -> Option<String> {
     use base64::Engine as _;
     let kp = rcgen::KeyPair::from_pem(pem).ok()?;
     let mut params = rcgen::CertificateParams::new(vec![]).ok()?;
     params
         .distinguished_name
+        .push(rcgen::DnType::CountryName, "US");
+    params
+        .distinguished_name
+        .push(rcgen::DnType::OrganizationName, "Sentin8");
+    params
+        .distinguished_name
         .push(rcgen::DnType::CommonName, "sentin8-auth-issuer");
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    // ISO 18013-5 Table B.3 + B.9: the DS / status-list signer
+    // certificate is an end-entity (digitalSignature keyUsage only, no
+    // basicConstraints CA bit).
+    params.is_ca = rcgen::IsCa::ExplicitNoCa;
+    params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
+    // The mdoc document-signing EKU - CRITICAL (the suite's
+    // ValidateMdocDsCertificateProfile demands the critical form
+    // unconditionally; B.9 recommends against a critical EKU on the
+    // status-list signer but that check is a WARNING-level
+    // recommendation, the DS profile check is a FAILURE-level
+    // violation). rcgen 0.13 hardcodes the built-in EKU extension
+    // NON-critical - the critical marking rides the custom-extension
+    // override. The content is the DER SEQUENCE { OID } the JCA/nimbus
+    // X509 parser demands (a bare OID value without the 06-TLV header
+    // fails the parse with 'not enough content' - JCA's DerValue reads
+    // the OID TLV inside the sequence): OID 1.0.18013.5.1.2 encodes
+    // 28 (the joined 1.0 arc) 81 8c 5d (base-128 18013) 05 01 02.
+    params.extended_key_usages = Vec::new();
+    let mut mdoc_eku_ext = rcgen::CustomExtension::from_oid_content(
+        &[2, 5, 29, 37],
+        vec![0x30, 0x09, 0x06, 0x07, 0x28, 0x81, 0x8C, 0x5D, 0x05, 0x01, 0x02],
+    );
+    mdoc_eku_ext.set_criticality(true);
+    params.custom_extensions.push(mdoc_eku_ext);
+    // RFC 5280 4.2.1.13: the cert names its CRL's distribution point -
+    // the suite's FetchMdocDsCertificateCrl fetches it with Accept:
+    // application/pkix-crl and validates a v2 CRL (AKI + CRL Number +
+    // nextUpdate within 90 days). The point lives on the ACME CA plane
+    // (the same root the fleet's TLS chain terminates).
+    let crldp_host = {
+        let domain = std::env::var("SENTIN8_DOMAIN")
+            .unwrap_or_else(|_| "local.sentin8.dev".into());
+        // The plain posture's CRL publisher: auth mints the self-issuer
+        // CRL per request (the cert's issuer IS the leaf, the suite's
+        // issuer-binary-match demands the same DN + signature).
+        format!("https://auth.ops.sys.{domain}/v1/crl/{key_id}")
+    };
+    params.crl_distribution_points = vec![rcgen::CrlDistributionPoint {
+        uris: vec![crldp_host],
+    }];
+    let domain = std::env::var("SENTIN8_DOMAIN")
+        .unwrap_or_else(|_| "local.sentin8.dev".into());
+    // The Issuer Alternative Name (Table B.3: an rfc822Name or URI with
+    // issuer contact information) - rcgen carries it on the SAN list.
+    // The rfc822Name is IA5String; a non-IA5 value drops the cert (the
+    // suite's IAN check would rather see no chain than a broken one).
+    let ian: rcgen::Ia5String = format!("issuer@ops.sys.{domain}").try_into().ok()?;
+    params
+        .subject_alt_names
+        .push(rcgen::SanType::Rfc822Name(ian));
+    let now = time::OffsetDateTime::now_utc();
+    params.not_before = now;
+    params.not_after = now + time::Duration::days(400);
     let cert = params.self_signed(&kp).ok()?;
     Some(base64::engine::general_purpose::STANDARD.encode(cert.der()))
 }

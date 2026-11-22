@@ -334,8 +334,22 @@ fn mdoc(id: &str, scope: &str, doctype: &str) -> serde_json::Value {
         // COSE algs are INTEGER identifiers under mso_mdoc (-7 = ES256)
         // - the suite's own reference config uses the integer form.
         "credential_signing_alg_values_supported": [-7],
+        // Final §12.2.4 / App. D: the proof key MUST arrive with a key
+        // attestation (`key-attestation+jwt` signed key material). The
+        // field rides INSIDE the jwt proof-type entry (a sibling of
+        // `proof_signing_alg_values_supported`) - the same shape the
+        // dc+sd-jwt entries advertise. The HAIP plan's
+        // `fail-invalid-key-attestation-signature` module SKIPS without
+        // it ("the selected credential configuration uses 'jwt' proof
+        // type without key_attestations_required"), so an mdoc cell
+        // without the requirement cannot drive the attested-proof path.
         "proof_types_supported": {
-            "jwt": { "proof_signing_alg_values_supported": ["ES256"] }
+            "jwt": {
+                "proof_signing_alg_values_supported": ["ES256"],
+                "key_attestations_required": {
+                    "key_storage": ["software", "enclave", "tpm", "secure_element"]
+                },
+            }
         },
         "credential_metadata": {
             "display": [ { "name": id, "description": "Sentin8 mdoc credential" } ]
@@ -965,9 +979,12 @@ pub async fn issuance_nonce(State(state): State<AppState>) -> Response {
                 axum::http::HeaderValue::from_static("no-cache"),
             ),
         ],
+        // OID4VCI-1.0 FINAL §7.2: the Nonce Response carries `c_nonce`
+        // ONLY (the draft's advisory `c_nonce_expires_in` was dropped;
+        // the suite warns on every extra member). The freshness still
+        // holds server-side - the Valkey record keeps its 300s TTL.
         Json(serde_json::json!({
             "c_nonce": nonce,
-            "c_nonce_expires_in": 300,
         })),
     )
         .into_response()
@@ -1025,6 +1042,7 @@ async fn mint_credential(
         return mint_mdoc_credential(
             state,
             headers,
+            credential_id,
             user_id,
             cred_type,
             cnf_jwk,
@@ -1066,6 +1084,7 @@ fn cred_format_is_mdoc(cred_type: &str) -> bool {
 async fn mint_mdoc_credential(
     state: &AppState,
     headers: &HeaderMap,
+    credential_id: Uuid,
     user_id: Uuid,
     cred_type: &str,
     cnf_jwk: &serde_json::Value,
@@ -1172,14 +1191,27 @@ async fn mint_mdoc_credential(
         user_row.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
         user_row.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
     );
-    let now = chrono::Utc::now().timestamp();
+    // RFC 9901 / SD-JWT §9.5 unlinkability: the credential's time
+    // claims are ROUNDED to the hour so two same-dataset credentials
+    // cannot be correlated by their precise issuance instant (the
+    // suite's `VCIEnsureCredentialTimeClaimsNotLinkable` /
+    // `VCIEnsureBatchTimeClaimsNotLinkable`). The mdoc mint must round
+    // the SAME way the dc+sd-jwt mint does - the MSO validity window
+    // and every tdate element derive from this one value.
+    let now = {
+        let t = chrono::Utc::now().timestamp();
+        t - (t.rem_euclid(3600))
+    };
     let elements: Vec<(String, serde_json::Value)> = if doctype == sentin8::mdoc::namespaces::MDL_DOCTYPE {
         vec![
             ("family_name".into(), serde_json::json!(user_row.last_name.clone().unwrap_or_default())),
             ("given_name".into(), serde_json::json!(user_row.first_name.clone().unwrap_or_default())),
             ("birth_date".into(), serde_json::json!("1990-01-01")),
             ("issue_date".into(), serde_json::json!(sentin8::mdoc::mso::tdate(now))),
-            ("expiry_date".into(), serde_json::json!(sentin8::mdoc::mso::tdate(now + 5 * 365 * 86400))),
+            // The mDL expiry aligns with the MSO validity window (360 days, under
+            // the DS certificate's 400-day notAfter - the mDL data-element
+            // check reads the expiry as a tdate only, no cap constraint).
+            ("expiry_date".into(), serde_json::json!(sentin8::mdoc::mso::tdate(now + 360 * 86400))),
             ("issuing_country".into(), serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into()))),
             ("issuing_authority".into(), serde_json::json!("Sentin8 Certification Authority")),
             ("document_number".into(), serde_json::json!(user_id.simple().to_string())),
@@ -1191,8 +1223,19 @@ async fn mint_mdoc_credential(
         vec![
             ("family_name".into(), serde_json::json!(user_row.last_name.clone().unwrap_or_default())),
             ("given_name".into(), serde_json::json!(user_row.first_name.clone().unwrap_or_default())),
-            ("birth_date".into(), serde_json::json!("1990-01-01")),
-            ("age_over_18".into(), serde_json::json!(true)),
+            // birth_date rides the ISO full-date form (tag 1004: the
+            // EUDI PID Rulebook's rule - the suite's
+            // EnsureMdocPidElementValuesAreValid checks it); the
+            // __full_date__ marker json_to_cbor converts.
+            ("birth_date".into(), serde_json::json!({"__full_date__": "1990-01-01"})),
+            // The Rulebook's mandatory members (2.4): nationality +
+            // place_of_birth - the suite's
+            // EnsureMdocPidMandatoryDataElementsPresent requires them.
+            // The Rulebook's value SHAPES (3.1.2): nationality = an
+            // ARRAY of country codes (ISO 3166 alpha-2);
+            // place_of_birth = the ISO map {locality, country}.
+            ("nationality".into(), serde_json::json!([user_row.country.clone().unwrap_or_else(|| "US".into())])),
+            ("place_of_birth".into(), serde_json::json!({"locality": "Sentin8 City", "country": user_row.country.clone().unwrap_or_else(|| "US".into())})),
             ("issuing_country".into(), serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into()))),
             ("issuing_authority".into(), serde_json::json!("Sentin8 Certification Authority")),
         ]
@@ -1207,13 +1250,26 @@ async fn mint_mdoc_credential(
             "uri": format!(
                 "{}/oauth/credentials/status/{}",
                 crate::oauth::resolve_issuer(&state.config, headers),
-                shared_status.unwrap_or_default(),
+                // Batch members SHARE one status list (the herd-privacy
+                // rule the batch check enforces); a solo mint points at
+                // its OWN row's list (the row exists by mint time - the
+                // zero-UUID fallback 500s the suite's revocation fetch).
+                shared_status.unwrap_or(credential_id),
             ),
             "idx": status_idx,
         }
     });
+    // The MSO build: the device key binds the proof key; the validity
+    // window rides the 18013-5 tdate form; the status pointer shares
+    // the sd-jwt status-list herd shape (18013-7 status_list {idx, uri}).
+    // The validity window is CAPPED by the document-signer certificate's
+    // notAfter (the suite's ValidateMdocMsoValidUntilWithinDsCertificate
+    // Validity: an MSO 'validUntil' later than the DS certificate's
+    // notAfter is a warning-level profile violation, and the minted
+    // issuance leaf carries a 400-day window - the MSO gets 360 days, a
+    // margin under the certificate's expiry).
     let built = sentin8::mdoc::mso::MsoBuilder::new(&doctype, &verifying)
-        .validity(now, now + 5 * 365 * 86400)
+        .validity(now, now + 360 * 86400)
         .namespace(&namespace, elements)
         .status(status)
         .build();

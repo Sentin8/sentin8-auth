@@ -405,6 +405,11 @@ pub fn build_router(state: AppState) -> Router {
             get(crate::wallet::credential_status),
         )
         .route(
+            "/oauth/credentials/issuance-crl",
+            get(crate::wallet::issuance_crl),
+        )
+        .route("/v1/crl/{kid}", get(crate::wallet::key_crl))
+        .route(
             "/oauth/credentials/revoke/{id}",
             post(crate::wallet::credential_revoke),
         )

@@ -212,12 +212,19 @@ async fn oidf_vci_nonce_endpoint_and_first_proof_consumption() {
         .as_str()
         .expect("c_nonce minted")
         .to_string();
-    let expires = nonce_resp["c_nonce_expires_in"]
-        .as_i64()
-        .unwrap_or_default();
+    // OID4VCI-1.0 FINAL §7.2: the response is `c_nonce` ONLY (the
+    // suite warns on extra members - the draft-era advisory field is
+    // gone; the freshness lives server-side, the Valkey TTL).
+    let extra: Vec<&str> = nonce_resp
+        .as_object()
+        .map(|o| o.keys().map(String::as_str).collect())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|k| *k != "c_nonce")
+        .collect();
     assert!(
-        expires > 0 && expires <= 600,
-        "the TTL is bounded (300s): {expires}"
+        extra.is_empty(),
+        "the nonce response carries no extra members (§7.2): {extra:?}"
     );
     assert!(
         nonce_cache.contains("no-store"),

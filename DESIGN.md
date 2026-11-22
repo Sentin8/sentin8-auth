@@ -908,14 +908,15 @@ a narrower request under a wider registration, and one scope body per
 cell keeps the registration surface simple. No id_token is minted on
 the plain_oauth cells and no suite check demands one (the OIDC
 variants' id_token requirements ride the openid scope they keep).
-| OID4VCI Issuer (1.0 Final + HAIP) | wallet_initiated (shipped), issuer_initiated by_value, issuer_initiated by_reference | the credential-offer landing resolves BOTH offer forms (§9a.19 addendum: `vci_authorization_code_flow_variant` x `vci_credential_offer_variant`) |
-| OID4VCI Wallet (HAIP) | wallet_initiated, issuer_initiated by_value, issuer_initiated by_reference (the WALLET-role plans over our issuer) | the `oid4vci-1_0-wallet-haip-test-plan` runs in the battery (§9a.19) |
-| OID4VP + HAIP (verifier) | Wallet sd_jwt_vc direct_post.jwt, Wallet sd_jwt_vc dc_api.jwt, Wallet iso_mdl direct_post.jwt, Wallet iso_mdl dc_api.jwt | the verifier accepts BOTH response modes (direct_post(.jwt) + the DC API presentation channel) and BOTH credential formats (sd_jwt_vc + iso_mdl/mso_mdoc) (§9a.27) |
+| OID4VCI Issuer (1.0 Final + HAIP) | the full matrix over BOTH credential formats the VCI1FinalCredentialFormat axis carries (sd_jwt_vc + mdoc): `vci_authorization_code_flow_variant` (wallet_initiated | issuer_initiated) x `vci_credential_offer_variant` (by_value | by_reference, wallet-plan axis) | the credential-offer landing resolves BOTH offer forms (§9a.19 addendum); the mdoc format rides the same surfaces - the issuer metadata, credential, deferred, notification + nonce planes are format-generic, the `mso_mdoc` configurations mint through the §9a.29 engine (§9a.19x) |
+| OID4VCI Wallet (HAIP) | the full matrix over BOTH credential formats (sd_jwt_vc + mdoc): wallet_initiated, issuer_initiated by_value, issuer_initiated by_reference (the WALLET-role plans over our issuer) | the `oid4vci-1_0-wallet-haip-test-plan` runs in the battery (§9a.19); the mdoc cells consume the suite-minted IssuerSigned via `CreateMdocCredentialForVCI` under the suite's IACA anchor (§9a.19x) |
+| OID4VP + HAIP (verifier) | Wallet sd_jwt_vc direct_post.jwt, Wallet sd_jwt_vc dc_api.jwt, Wallet iso_mdl direct_post.jwt, Wallet iso_mdl dc_api.jwt, Verifier sd_jwt_vc direct_post.jwt, Verifier iso_mdl direct_post.jwt | the verifier accepts BOTH response modes (direct_post(.jwt) + the DC API presentation channel) and BOTH credential formats (sd_jwt_vc + iso_mdl/mso_mdoc) on the WALLET-role plans (§9a.27); the HAIP VERIFIER plan drives both formats - the iso_mdl verifier cell rides the suite's self-minted DeviceResponse (the suite's own pre-provisioned doc store: mDL/PhotoID/EU-PID) with the VICAL checks skipping clean when no VICAL is configured (the OIDF-VPERMDL-1 seat, §9a.27) |
 | Identity Assurance (eKYC-IDA) | OP | `claims`/`verified_claims` at authorize |
 
 **Deliberate exclusions (design decisions, never to be reintroduced):**
 NONE at the certification-scope level - the former Front-Channel Logout
-exclusion is closed by §9a.28, the iso_mdl exclusion by OIDF-ISO-1.
+exclusion is closed by §9a.28, the iso_mdl exclusion by OIDF-ISO-1, and
+the VCI HAIP mdoc-format battery seats by OIDF-VCIMDOC-1 (§9a.19x).
 Jurisdiction overlays (UK-OB, AU-CDR, BR-OB/OF/OPIN, KSA, CBUAE,
 ConnectID AU) and the RP-side plans are OUT of platform scope by
 product decision: they repack the same plan families with
@@ -1559,6 +1560,21 @@ the grant at bc-authorize and the poll must present the SAME cert
 (`invalid_grant` otherwise); (e) approval via `POST /v1/ciba/approve`
 (ping-aware, session-bound).
 
+**The poll/approve interlock (the HOSTED battery's CIBA discipline).**
+The suite's poll-family modules classify each poll block: two
+`expecting pending` polls ride the ack's interval (5s default), then a
+bounded error-expectation loop (`pending|slow_down|invalid_request|503`,
+~4.7s span, ending bc+10.2s) - a 200 inside that phase is an
+INTERRUPT (`CheckTokenEndpointHttpStatus400`), never a success. The
+mint itself is correct at approve time; the harness approve hook must
+therefore LAND AFTER the suite's error loop exhausts: it parses the
+runner log for the bc-authorize response timestamp and defers the
+approving `POST /v1/ciba/approve` until bc+16s (the interval + the
+observed loop span + margin), the same deferral discipline as
+OFFERHOOK2-1's waiter-count. The OP-side mint stays read-at-arrival
+(the approved flip is authoritative when the poll reads it); no
+OP-side race window remains once the hook's phase boundary is honored.
+
 **Client-assertion alg mandate covers the CIBA posture.** The
 `fapi_ciba` profile deliberately stays OUT of the [`FapiProfile`] enum
 (its own auth-method/aud rules string-match on the profile name), so
@@ -1670,6 +1686,17 @@ refetches ONCE (client-key rotation no longer trips the negative TTL
 cache); (e) warning-zero: the 12-WARNING class was an OP defect
 (live-DB RLS drift on `auth_oauth_clients_delete_policy`), fixed by
 reconciling the init.sql policy.
+
+**The OID4VCI Nonce Response shape (OIDF-HOSTED-2b).** The FINAL
+OID4VCI-1.0 spec (§7.2, the suite's `requirements: [OID4VCI-1FINAL-7.2]`)
+defines the Nonce Response with `c_nonce` ONLY - `c_nonce_expires_in`
+was dropped from the final (the draft-era advisory TTL member). The
+suite's `VCICheckCredentialNonceResponseForUnknownFields` warns on
+every extra top-level member, so the OP returns `{"c_nonce": ...}`
+alone; the freshness discipline still holds server-side (the Valkey
+record keeps its 300s TTL; uncacheable `no-store`/`no-cache` headers
+unchanged). The prior 15-warning class across the six issuer modules
+(`Nonce endpoint response contains unknown fields`) reduces to zero.
 
 ### 9a.18 OID4VCI Issuer certification
 
@@ -1961,6 +1988,182 @@ endpoint's URL. Both forms validate identically (the suite's
 `VCIValidateCredentialOffer` runs on the resolved JSON either way),
 and the authorize journey after the resume is the standard browser
 block.
+
+
+### 9a.19x The VCI HAIP mdoc format cells (OIDF-VCIMDOC-1)
+
+The suite's VCI plans carry a credential-format variant axis
+(`VCI1FinalCredentialFormat`: `SD_JWT_VC`=sd_jwt_vc + `MDOC`=mdoc) -
+the certification catalog lists BOTH formats in the HAIP wallet +
+issuer plan variant matrices. The battery originally pinned
+`credential_format: sd_jwt_vc` on every VCI plan create (the
+sd_jwt_vc matrix ran green first); the mdoc cells ride the SAME
+battery families as additional variants - no new env, no new plan
+family, no new platform surface (the protocol work predates the seats:
+the `mso_mdoc` metadata entries + `mint_mdoc_credential` are
+OIDF-ISO-1's §9a.29 closure, and the wallet SDK's `MintedCredential`
+already handles the base64url IssuerSigned CBOR).
+
+**Issuer-side cells (`oid4vci-1_0-issuer-haip-test-plan`).** The
+format is a USER-SELECTED variant axis on the plan create (the HAIP
+plan pins client_attestation/vci_haip/dpop/unsigned; the create
+rejects only pinned-axis overrides). Each mdoc flow cell runs the
+same module family as its sd_jwt_vc sibling with the format swapped:
+the issuer metadata module validates the `mso_mdoc` configurations
+(fmt `mso_mdoc`, `doctype`, integer COSE `credential_signing_alg_values_supported`,
+`claims` element sets - the §9a.29 metadata shape the platform
+already advertises for `eu.europa.ec.eudi.pid.mdoc.1` +
+`org.iso.18013.5.1.mDL`), and the credential modules drive
+`POST /oauth/credential` into `mint_mdoc_credential` (the MSO binds
+the PROOF's key - the attested-key/jwt-proof path the HAIP cells
+already exercise for sd_jwt_vc, now bound into the deviceSigned MSO).
+The status-list plane is format-generic (the §6.x status surface
+serves both).
+
+**Wallet-side cells (`oid4vci-1_0-wallet-haip-test-plan`, campaign
+mode).** The suite's mock issuer MINTS the mdoc credential
+(`CreateMdocCredentialForVCI` under the suite's OWN IACA root -
+`/mdoc-iaca-root.pem`): the plan config must carry the IACA anchor so
+the holder's vault verification trust-checks pass (the same
+`cellConfig('mdoc')` anchor wiring the VP battery's wallet spec
+resolves live from `${SUITE_BASE}/mdoc-iaca-root.pem`). The holder
+consumes the suite-hosted offer (the standard intake hook), receives
+the IssuerSigned mdoc from the mock issuer's credential endpoint, and
+stores the holding (format `mso_mdoc` + doctype
+`eu.europa.ec.eudi.pid.1`). The attestation-identity registration,
+the DPoP journey, and the offer-intake hooks are format-agnostic -
+they arm identically for the mdoc cells.
+
+**Registration scope.** The seed's vci-haip clients (cert-haip) and
+the wallet campaign client (cert-wallet) carry the mdoc configuration
+scope (`eudi.pid.mdoc.1`) in their registered scope set alongside the
+sd_jwt_vc scopes - the authorization-details intake resolves the
+credential configuration from the offer either way, but the suite's
+metadata/happy-flow modules read the configuration set the issuer
+advertises; a scope-missing registration would fail only the
+scope-resolved issuance variants.
+
+**Battery contract.** The issuer spec drives 3 flow cells x 2 formats
+= 6 issuer-haip plans (the log/result files gain the format segment);
+the wallet spec's campaign block drives the HAIP cells per format
+(sd_jwt_vc's 3 cells + mdoc's 3). Timeout budgets scale with the
+added plans (the same per-module 600s / expired-uri 1080s margins
+apply; the family timeout raised from 60m/90m covers the doubled
+plan count).
+
+**The certificate-profile pass (the mdoc validator's ISO 18013-5
+Table B certificate expectations).** The suite's
+`ValidateMdocCredential` issuance sequence gates the mdoc happy
+flow on a certificate-profile family the sd_jwt_vc cells never
+reach. Its checks decompose per certificate in the involved
+chains:
+
+- **The DS certificate (the x5c[0] leaf on the mdoc IssuerSigned -
+  the rig-minted issuance leaf for HAIP envs, the self-issued
+  keystore cert for plain envs).** Required extensions: the critical
+  EKU naming the document-signing key purpose (ISO 18013-5
+  `1.0.18013.5.1.2`), the CRL Distribution Points extension with at
+  least one fetchable URI, the Issuer Alternative Name with an
+  rfc822Name or URI, the Authority Key Identifier, and the subject
+  attributes `C` (PrintableString, ISO 3166 alpha-2) + `CN`. The
+  validity period is capped at 457 days, the keyUsage is
+  digitalSignature-only (no CA bit), and the subject `C` MUST equal
+  the credential's `issuing_country` data element. The CRLDP target
+  must serve an ISO 18013-5 CRL: `application/pkix-crl`, a v2 CRL
+  (the `version is X but shall be v2` check) with the Authority Key
+  Identifier and CRL Number extensions, a nextUpdate at most 90
+  days after thisUpdate, and no empty revokedCertificates member.
+- **The trust anchor (the IACA root the plan pins).** Table B.1
+  requires the subject `C`, a critical keyUsage of ONLY
+  keyCertSign + cRLSign (bit 0 - digitalSignature - is a
+  violation), a BasicConstraints pathLenConstraint of 0, an Issuer
+  Alternative Name, and a 7305-day validity cap.
+- **The status-list CWT signer certificate (the x5chain leaf on the
+  CWT the revocation endpoint answers with).** Table B.9 caps the
+  validity at 1187 days, requires the Authority Key Identifier,
+  digitalSignature-only keyUsage, and forbids a critical EKU.
+- **The MSO data elements (the EUDI PID Rulebook namespace).** The
+  suite's `PidDataElements` catalog defines the allowed member set
+  for `eu.europa.ec.eudi.pid.1`; elements outside it (an issuer's
+  extension) must ride an issuer-defined namespace. The suite's
+  mandatory set is family_name, given_name, birth_date,
+  place_of_birth, nationality, issuing_authority, issuing_country.
+
+The platform mint surfaces each fix once, at the mint:
+
+1. **The auth status-list signer + revocation CWT x5c leaves gain
+   the B.9 shape** (digitalSignature-only keyUsage, non-critical
+   EKU, AKI already present, validity 800 days - under both the
+   1187-day B.9 cap and the 90-day CRL cadence the endpoint
+   promises).
+2. **The HAIP issuance leaf and its CA mint (the rig seed)
+   reproduce the ISO 18013-5 profile**: the CA carries ONLY
+   keyCertSign + cRLSign, pathLen 0, the `C` + IAN members, and a
+   3650-day validity (inside the 7305-day anchor cap); the DS leaf
+   carries the critical mdoc EKU, the CRLDP naming the rig's CRL
+   publisher URL, the IAN, AKI, `C`/`CN` subject, digitalSignature
+   keyUsage, and a 400-day validity (inside the 457-day cap, the
+   same window the suite's own reference mint uses) with the
+   subject `C` matching the credentials' `issuing_country` value.
+3. **The plain-posture fallback (the keystore self-cert) carries the
+   same DS shape** so a non-HAIP env's mdoc mint still passes
+   (CRLDP + IAN added at the `pem_str_to_self_cert_b64` mint).
+4. **The credential mints drop `age_over_18`** from the PID element
+   set (it sits outside the suite's Rulebook catalog; the
+   mandatory set stays filled by the existing elements).
+5. **The CRL publisher** answers the DS certificate's CRLDP with an ISO
+   18013-5 CRL. The suite's `ValidateMdocDsCertificateCrl` demands the
+   CRL's issuer DN be the SAME EXACT BINARY VALUE as the DS
+   certificate's issuer, the CRL's AKI equal the DS certificate's AKI,
+   and the CRL signature verify against the IACA's key - the CRL is
+   per-issuing-CA. Both postures therefore serve the CRL from the
+   issuer itself, through the OP's own plane (the suite container
+   resolves + JVM-trusts the `auth.*` hosts):
+   - **The rig posture (env-profile issuance CA).** The seed mints the
+     rig CA's v2 CRL at seed time (7-day nextUpdate - the profile is
+     refreshed every campaign) and stores it, standard-base64, in the
+     env security profile's new `issuance_crl_der_b64` member. The OP
+     serves those bytes verbatim at
+     `GET /oauth/credentials/issuance-crl`
+     (`application/pkix-crl`); the profile leaf's CRLDP names that
+     URL (`https://{auth host}/oauth/credentials/issuance-crl`).
+   - **The plain posture (the self-issued keystore certificate).** The
+     certificate's issuer is the leaf itself, so auth mints its CRL
+     dynamically on request: `GET /v1/crl/{kid}` builds the v2 CRL
+     per request (issuer DN = the kid's certificate subject, signed
+     by the kid's persisted EC key, AKI + CRL Number + 7-day
+     nextUpdate) - the self-cert's CRLDP names that URL.
+   The ACME CA plane's `/crl` endpoint stays for the TLS chain's
+   revocation visibility (the tls leaves' CRLDP); it is NOT the mdoc
+   DS publisher (the mdoc DS issuers are never the acme intermediate).
+
+**The chain-shape invariants (the PKIX discovery).** The suite's x5c
+chain conditions (`X509CertificateUtil.validateX5cCertificateChain`)
+build the PKIX path as member[i] signed by member[i+1] - every chain
+member beyond the leaf MUST be a true issuer (a CA). The seed's
+sibling leaves (multiple certificates bound to the SAME persisted key
+- the DS leaf and the B.9 status leaf) can never appear together in
+one x5c chain: member[1] would be read as the ISSUER of member[0] and
+PKIX fails with `INVALID_KEY_USAGE` (the sibling is not a CA). The
+mint-side invariants this produces:
+
+- The CREDENTIAL x5c is `[ds_leaf]` - any chain member whose EC point
+  binds a persisted key beyond the leaf is dropped (the chain
+  collapses to the leaf; PKIX anchors directly on the profile's CA).
+- The STATUS-LIST CWT x5c is the single `[status_leaf]` member (the
+  B.9-shape leaf, bound to the same key, NO extended key usage) - the
+  `pem_profile_to_x5c` profile chain carries it after the DS leaf and
+  the CWT mint swaps it in; a chain member must never ride two roles
+  (the DS profile's critical EKU and the B.9 signer's non-critical EKU
+  cannot coexist on one certificate).
+- The MSO validity window (360 days) sits strictly inside the DS
+  certificate's notAfter (400 days) - the suite's
+  `ValidateMdocMsoValidUntilWithinDsCertificateValidity` reads the
+  window against the chain leaf's certificate.
+
+Verified end to end on the local rig (2026-11-22): both canary
+families green (`vci-haip-mdoc` 18 runs PASSED, `vci-wallet-mdoc` 139
+runs PASSED), zero failures, zero warnings.
 
 
 ### 9a.21 DPoP sender-constraint journey - PAR lifecycle & the jkt chain
@@ -2996,6 +3199,140 @@ minimal-cnf-jwk, the request-uri (POST-method + fetched-twice) cells,
 the full negative battery (invalid KB-JWT signature/nonce/aud, the
 credential signature, the sd-hash, the iat windows, the revoked
 credential), and the present-without-status cell.
+
+**The ISO mDL verifier seat (OIDF-VPERMDL-1).** The HAIP verifier
+plan drives BOTH credential formats: the `sd_jwt_vc` cells mint the
+vp_token from the suite's wallet key + KB-JWT (the battery above),
+and the `iso_mdl` cell presents the SUITE's self-minted DeviceResponse
+- `CreateMdocCredential` builds the presentation from the suite's own
+pre-provisioned doc store (mDL/PhotoID/EU-PID documents, session
+transcript bound), the DCQL preset carries
+`meta.doctype_value` from the credential_type axis, and the
+presentation rides the same `direct_post.jwt` response. The VICAL
+checks the ISO_MDL variant adds (`SetupVicalFromConfiguration` ->
+`ValidateOwnMdocSigningChainAgainstVical`) ride
+`skipIfObjectsMissing(vical)` with an INFO-level skip - an absent
+VICAL config skips clean (the suite's own
+`RegisterVical` logs `No VICAL configured, skipping VICAL-based mdoc
+issuer trust checks`); the mdoc trust on the OP side stays the
+connection's `trusted_mdoc_ds` admission list (empty = the self-
+consistency fallback the §9a.29 DeviceResponse verifier already
+passes). The seat mirrors the wallet-role's iso_mdl cells
+(OIDF-ISO-1): no new platform surface, only the second plan create in
+the harness spec.
+
+**The DCQL format knob (the seat's request surface).** The seat
+EXPOSED a real platform constraint: the authorization request's
+`dcql_query` must be format-HOMOGENEOUS per variant - the suite's
+`CheckDCQLQueryCredentialFormatMatchesTestConfiguration` aborts when
+ANY served entry's format differs from the variant's (`iso_mdl` ->
+`mso_mdoc`, `sd_jwt_vc` -> `dc+sd-jwt`), and `CreateMdocCredential`
+presents from the FIRST mso_mdoc entry's `meta.doctype_value`. The
+creator's default mixed 3-entry query can never satisfy that check
+under a single variant. The fix is a per-request DCQL selection on
+the verifier-request creator: `POST
+/v1/auth/verifier/request?...&format={iso_mdl|sd_jwt_vc}` selects the
+entry set (`iso_mdl` -> the mDL + EU-PID mdoc entries, both doc types
+presentable from the suite's store; `sd_jwt_vc` -> the dc+sd-jwt PID
+entry), the format pin rides the pending record, and the SERVED
+request object (the wallet's `request_uri` fetch - the effective
+authorization request merges the served object's claims over the
+HTTP params, so the served object's dcql IS the cell's dcql) rebuilds
+its `dcql_query` from the SAME table - the creator and the fetch
+surface stay format-consistent. An unknown pin fails with `400`
+(loudly, never silently serving a query the format check would
+abort); the ABSENT pin keeps the mixed 3-entry query the wallet-app
+sign-in flow serves (the sd_jwt_vc verifier family's format check
+binds only modules that consumed the served object under that
+variant, so the mixed entries stay compatible with the green family).
+The harness passes the plan's pinned credential-format axis through
+`runModule` into the intake POST.
+
+**The mdoc transcript's response-encryption thumbprint.** The
+encrypted direct_post.jwt mdoc cells bind the JWE key into the
+transcript: the suite's `CreateVP1FinalVerifierIsoMdocRedirectSession
+TranscriptEncrypted` reads the verifier's `client_metadata.jwks`,
+selects the usable encryption key, and hashes its RFC 7638 thumbprint
+(RAW 32 bytes) into the `OpenID4VPHandover` HandoverInfo. The
+verifier-side re-derivation in `handle_mdoc_vp_response` binds the
+SAME thumbprint - the pending's `enc_pub_jwk` hashes via
+`sentin8::mdoc::jwk_thumbprint_raw` into the third HandoverInfo
+member (`null` only when the wallet chose an unencrypted form). A
+thumbprint-less re-derivation desynchronizes every encrypted-cell
+device signature.
+
+**The mdoc mint rounds its time cluster.** The MSO's `validityInfo`
+(`signed`/`validFrom`/`validUntil`) and the `issue_date`/`expiry_date`
+tdate elements derive from ONE rounded instant (truncated to the
+hour), matching the dc+sd-jwt mint's rule. Without the rounding the
+suite's `VCIEnsureCredentialTimeClaimsNotLinkable` /
+`VCIEnsureBatchTimeClaimsNotLinkable` (RFC 9901 / SD-JWT §9.5)
+WARNINGed at both the multiple-clients and the batch-issuance cells:
+two same-dataset credentials minted moments apart carried a
+high-entropy, near-identical time cluster that let a verifier
+correlate them.
+
+**Discovery advertises every credential scope.** `scopes_supported`
+lists the mdoc configurations' scopes (`eudi.pid.mdoc.1`,
+`mdl.mdoc.1`) alongside the dc+sd-jwt ones. A scope the suite requests
+but discovery omits raises
+`CheckDiscEndpointScopesSupportedContainsRequestedScopes`
+(RFC8414-2 / OIDCD-3) - it did, for `eudi.pid.mdoc.1` on the
+`vci_haip` posture, where the FAPI2 client family runs under the mdoc
+cell's scope.
+
+**Bootstrap plans are deleted once they have served.** The VP
+wallet battery mints its test credentials through a *bootstrap* VCI
+wallet plan (`oid4vci-1_0-wallet-test-plan`): the plan exists only to
+run ONE module - `...-test-credential-issuance` - against the emulated
+issuer, so the holder's vault receives a fresh credential before the
+cells run. The plan's other three modules (notification, scopes,
+batch issuance) are never meant to run, so its summary reads
+`1 passed / 3 not run` forever. On a certification submission that
+reads as an unfinished run: the reviewer sees an `oid4vci-1_0-wallet-test-plan`
+with three "not run" segments and no plan on which every module
+reached terminal. The bootstrap plan's lifecycle therefore ends with
+`DELETE /api/plan/<id>` in the spec's teardown - it is scaffolding,
+not a certification artefact. The cells' own plans (4 per
+`oid4vp` wallet battery, 3 per VCI wallet battery) stay, because they
+are the plans the reviewer certifies.
+
+**The DCQL query is ENFORCED at the response endpoint.** The verifier
+MUST reject a presentation that verifies cryptographically but does
+not answer the request's query (OID4VP-1final §6.4 / §6.4.1). Both
+presentation branches enforce it against the pending record's
+format-pinned DCQL (`verifier_dcql_entries`):
+
+- **dc+sd-jwt**: the presented credential's `vct` MUST appear in the
+  matching entry's `meta.vct_values`, and the presentation MUST
+  disclose at least ONE of the query's requested claim paths (the
+  suite's PID legitimately omits the optional `acr`, so requiring
+  every requested claim would reject a conformant presentation -
+  OID4VP's violation is disclosing NO requested claim). A mismatch is
+  the `401 invalid_token` verdict; the suite's `wrong-vct` negative
+  module is the regression proof.
+- **mso_mdoc**: the presented document's `docType` MUST equal the
+  entry's `meta.doctype_value`, and every DCQL-requested element MUST
+  be disclosed. The suite's `wrong-vct`/`invalid-sd-hash` cells and
+  the mdoc trust chain exercise the same seam.
+
+Without this enforcement the verifier accepted any cryptographically
+valid credential regardless of what was requested (an authorization
+defect a screenshot revealed: the rejection page rendered the honest
+verdict "accepted"). The DCQL is derived from the pending record's
+`credential_format` pin, so the creator, the served request object,
+and the response-side check share ONE table.
+
+**The mdoc pending resolution on the encrypted path.** The OIDF
+wallet's `VP1FinalEncryptVPResponse` posts ONLY the form field
+`response=<JWE>` to the response_uri - NO `state` parameter. The
+encrypted branch resolves the pending request by the JWE envelope's
+`kid` alias (the `auth:vp:jwekid:{kid}` record the creator
+registered): `decrypt_vp_jwe` returns the resolved pending WITH the
+opened vp_token, and `handle_mdoc_vp_response` consumes it directly.
+The unencrypted `state`-carrying wallet flow keeps its resolution
+path. The envelope's kid alias clears on decrypt (single-use); the
+nonce alias stays registered for the sd-jwt branch's own resolution.
 
 **RICAL (ISO/IEC 18013-5 Annex F.3.2).** The conformance rig publishes
 a Reader Issuer CA List - a COSE_Sign1 (ES256, x5chain label 33) over

@@ -170,6 +170,12 @@ pub struct WalletAuthorizeQuery {
     #[serde(default)]
     /// The nonce.
     pub nonce: Option<String>,
+    /// The DCQL credential-format pin (DESIGN §9a.27): `iso_mdl` mints
+    /// an mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`
+    /// a dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the
+    /// wallet-app sign-in flow serves.
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 /// `GET /oauth/authorize?prompt=wallet` - build the OID4VP authorization
@@ -191,7 +197,23 @@ pub async fn wallet_authorize(
     headers: HeaderMap,
     Query(q): Query<WalletAuthorizeQuery>,
 ) -> Result<Json<WalletAuthorizeResponse>, (StatusCode, String)> {
-    create_verifier_request(state, headers, q.client_id, q.redirect_uri).await
+    // The OIDF verifier seat's FORMAT KNOB: the requesting surface may
+    // pin the DCQL's credential format - `iso_mdl` mints an mso_mdoc-only
+    // query (the OIDF-VPERMDL-1 verifier cells), `sd_jwt_vc` a dc+sd-jwt
+    // -only query, and the default (absent) keeps the mixed 3-entry
+    // query the wallet-app sign-in flow presents. The format rides the
+    // pending record so the SERVED request object (the wallet's fetch at
+    // `request_uri`) emits the SAME homogeneous query - the suite's
+    // CheckDCQLQueryCredentialFormatMatchesTestConfiguration aborts when
+    // the object's dcql mixes formats against the variant.
+    create_verifier_request(
+        state,
+        headers,
+        q.client_id,
+        q.redirect_uri,
+        q.format,
+    )
+    .await
 }
 
 /// The verifier request's `client_metadata` (OID4VP-1final 5.5 +
@@ -235,6 +257,208 @@ fn verifier_client_metadata(enc_jwk: serde_json::Value) -> serde_json::Value {
     metadata
 }
 
+/// The verifier DCQL credential entries for ONE format (DESIGN §9a.27
+/// - the OIDF-VPERMDL-1 format knob). The suite's
+/// `CheckDCQLQueryCredentialFormatMatchesTestConfiguration` aborts when
+/// ANY dcql entry's format differs from the variant's (`iso_mdl` ->
+/// `mso_mdoc`, `sd_jwt_vc` -> `dc+sd-jwt`), and `CreateMdocCredential`
+/// presents from the FIRST mso_mdoc entry's `meta.doctype_value` - so
+/// every seat serves a format-HOMOGENEOUS query. The absent pin keeps
+/// the mixed 3-entry query (the wallet-app sign-in flow, which the
+/// suite's sd_jwt_vc verifier family accepts - its format check binds
+/// only modules that consumed the served object under that variant).
+///
+/// # Errors
+/// Never in practice; the Result keeps the caller's signature stable.
+fn verifier_dcql_entries(
+    credential_format: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    match credential_format.map(str::trim).filter(|f| !f.is_empty()) {
+        Some("iso_mdl") => Ok(serde_json::json!({
+            "credentials": [
+                {
+                    // The mDL entry (SINGLE entry): the suite's
+                    // AddVP1FinalDCQLVPToken resolves ONE effective
+                    // credential - a multi-entry query aborts unless a
+                    // credential_sets member selects a single id; the
+                    // one-entry query short-circuits to entry[0]. The
+                    // suite's doc store provisions Erika's
+                    // DrivingLicense under the
+                    // `org.iso.18013.5.1.mDL` doctype; the claims ride
+                    // the 2-element [namespace, elementIdentifier]
+                    // paths OID4VP Final §5.2 mandates for mso_mdoc.
+                    "id": "mdl-credential",
+                    "format": "mso_mdoc",
+                    "meta": { "doctype_value": sentin8::mdoc::namespaces::MDL_DOCTYPE },
+                    "claims": [
+                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "family_name"]},
+                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "given_name"]}
+                    ],
+                },
+            ]
+        })),
+        Some("sd_jwt_vc") => Ok(serde_json::json!({
+            "credentials": [ {
+                "id": "pid-credential",
+                "format": "dc+sd-jwt",
+                "meta": { "vct_values": ["urn:eudi:pid:1"] },
+                "claims": [ {"path": ["family_name"]}, {"path": ["given_name"]}, {"path": ["acr"]} ],
+            } ]
+        })),
+        // Unknown pins are a caller defect: fail loudly rather than
+        // silently serving a query the seat's format check will abort.
+        Some(other) => Err(format!("unsupported credential format pin '{other}' (iso_mdl | sd_jwt_vc)")),
+        None => Ok(serde_json::json!({
+            "credentials": [
+                {
+                    "id": "pid-credential",
+                    "format": "dc+sd-jwt",
+                    "meta": { "vct_values": ["urn:eudi:pid:1"] },
+                    "claims": [
+                        {"path": ["family_name"]},
+                        {"path": ["given_name"]},
+                        {"path": ["acr"]}
+                    ],
+                },
+                {
+                    "id": "pid-mdoc-credential",
+                    "format": "mso_mdoc",
+                    "meta": { "doctype_value": sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE },
+                    "claims": [
+                        {"path": [sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE, "family_name"]},
+                        {"path": [sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE, "given_name"]}
+                    ],
+                },
+                {
+                    "id": "mdl-credential",
+                    "format": "mso_mdoc",
+                    "meta": { "doctype_value": sentin8::mdoc::namespaces::MDL_DOCTYPE },
+                    "claims": [
+                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "family_name"]},
+                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "given_name"]}
+                    ],
+                },
+            ]
+        })),
+    }
+}
+
+/// Enforce the request's DCQL query against a VERIFIED dc+sd-jwt
+/// presentation (OID4VP-1final §6.4 + §6.4.1, design §9a.27).
+///
+/// A presentation that passes the cryptographic checks still answers a
+/// QUERY: the verifier MUST reject one whose format family or
+/// `meta.vct_values` do not match the request's credential query, and
+/// MUST reject one that does not disclose the query's requested claims.
+/// Skipping this accepted a credential carrying an unrequested `vct`
+/// (the suite's `wrong-vct` negative module caught exactly that).
+///
+/// For the mdoc-shaped entries no dc+sd-jwt presentation can satisfy
+/// the query - the caller's format-homogeneous DCQL selection makes the
+/// two families disjoint, so an mdoc query against a dc+sd-jwt
+/// presentation is a REJECT, not a skip.
+///
+/// # Errors
+/// `(401, ...)` on a format/vct/claim mismatch (the rejection verdict).
+fn verify_sd_jwt_dcql_satisfaction(
+    request_dcql: &serde_json::Value,
+    claims: &serde_json::Value,
+) -> Result<(), (StatusCode, String)> {
+    let entries = request_dcql
+        .get("credentials")
+        .and_then(|c| c.as_array())
+        .ok_or_else(|| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the request carries no dcql credentials".to_string(),
+            )
+        })?;
+    if entries.is_empty() {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the request's dcql carries no credential entries".to_string(),
+        ));
+    }
+    // The presented credential's format family, from its own claims: a
+    // dc+sd-jwt presentation carries `vct`; an mdoc one never reaches
+    // this path.
+    let presented_vct = claims.get("vct").and_then(|v| v.as_str());
+    let Some(presented_vct) = presented_vct else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "the presented credential carries no vct claim".to_string(),
+        ));
+    };
+    // The FIRST dc+sd-jwt entry is the query this presentation must
+    // answer (the served DCQL is format-homogeneous).
+    for entry in entries {
+        let format = entry.get("format").and_then(|f| f.as_str()).unwrap_or("");
+        if format != "dc+sd-jwt" {
+            continue;
+        }
+        // meta.vct_values: the presentation's vct MUST be among them
+        // (OID4VP-1final §6.1.1 - the sd-jwt VC type identifier).
+        if let Some(vcts) = entry
+            .pointer("/meta/vct_values")
+            .and_then(|v| v.as_array())
+        {
+            let allowed: Vec<&str> = vcts.iter().filter_map(|v| v.as_str()).collect();
+            if !allowed.is_empty() && !allowed.iter().any(|v| *v == presented_vct) {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    format!(
+                        "the presented credential's vct '{presented_vct}' does not match the requested {}",
+                        allowed.join(", ")
+                    ),
+                ));
+            }
+        }
+        // The requested claim paths: the presentation MUST disclose at
+        // least ONE of the query's requested claims. Requiring ALL of
+        // them would reject a conforming presentation whose credential
+        // simply does not carry an OPTIONAL requested claim (the suite's
+        // PID omits `acr`; the happy flow is conformant without it, while
+        // the DCQL claim-set/selective-disclosure rules make "no
+        // requested claim at all" the OID4VP §6.4.1 violation).
+        let requested: Vec<String> = entry
+            .get("claims")
+            .and_then(|c| c.as_array())
+            .map(|paths| {
+                paths
+                    .iter()
+                    .filter_map(|path| {
+                        // The last segment names the disclosed claim (the
+                        // preceding ones are the namespace path - dc+sd-jwt
+                        // claims are flat).
+                        path.get("path")
+                            .and_then(|p| p.as_array())
+                            .and_then(|a| a.last())
+                            .and_then(|s| s.as_str())
+                            .map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !requested.is_empty() {
+            let disclosed = requested.iter().any(|leaf| claims.get(leaf).is_some());
+            if !disclosed {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    format!(
+                        "the presented credential discloses none of the requested claims ({})",
+                        requested.join(", ")
+                    ),
+                ));
+            }
+        }
+        return Ok(());
+    }
+    Err((
+        StatusCode::UNAUTHORIZED,
+        "the request's dcql queries no dc+sd-jwt credential - the presentation cannot satisfy it".to_string(),
+    ))
+}
+
 /// The OID4VP VERIFIER REQUEST creator (design §9a.27): the DCQL
 /// presentation request as a SIGNED request object (`typ
 /// oauth-authz-req+jwt`, x5c = the env's issuance leaf chain - the
@@ -249,6 +473,7 @@ async fn create_verifier_request(
     headers: HeaderMap,
     oauth_client_id: String,
     oauth_redirect_uri: Option<String>,
+    credential_format: Option<String>,
 ) -> Result<Json<WalletAuthorizeResponse>, (StatusCode, String)> {
     let env_id = crate::overlays::env_from_headers(&headers);
     if load_wallet_connection(&state, env_id).await?.is_none() {
@@ -309,43 +534,13 @@ async fn create_verifier_request(
         // checks at the eventual token exchange.
         "code_challenge": pkce_challenge,
         "code_challenge_method": "S256",
-        // DCQL (OID4VP Final §5.2): BOTH format families ride the query -
-        // the sd-jwt PID (vct_values meta) and the mdoc PID
-        // (meta.doctype_value - the suite's iso_mdl cells read the
-        // mso_mdoc query with 2-element claim paths [namespace,
-        // elementIdentifier]; DESIGN §9a.29).
-        "dcql_query": {
-            "credentials": [
-                {
-                    "id": "pid-credential",
-                    "format": "dc+sd-jwt",
-                    "meta": { "vct_values": ["urn:eudi:pid:1"] },
-                    "claims": [
-                        {"path": ["family_name"]},
-                        {"path": ["given_name"]},
-                        {"path": ["acr"]}
-                    ],
-                },
-                {
-                    "id": "pid-mdoc-credential",
-                    "format": "mso_mdoc",
-                    "meta": { "doctype_value": sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE },
-                    "claims": [
-                        {"path": [sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE, "family_name"]},
-                        {"path": [sentin8::mdoc::namespaces::EUDI_PID_DOCTYPE, "given_name"]}
-                    ],
-                },
-                {
-                    "id": "mdl-credential",
-                    "format": "mso_mdoc",
-                    "meta": { "doctype_value": sentin8::mdoc::namespaces::MDL_DOCTYPE },
-                    "claims": [
-                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "family_name"]},
-                        {"path": [sentin8::mdoc::namespaces::MDL_NAMESPACE, "given_name"]}
-                    ],
-                },
-            ]
-        },
+        // DCQL (OID4VP Final §5.2): the format-homogeneous credential
+        // query (DESIGN §9a.27 - the seat's format pin selects the
+        // entries; the iso_mdl seats see ONLY mso_mdoc entries, the
+        // sd_jwt_vc seats the dc+sd-jwt one, the absent pin the mixed
+        // sign-in query).
+        "dcql_query": verifier_dcql_entries(credential_format.as_deref())
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))?,
     });
     // HAIP (§9a.19) - the env issuance leaf/chain: the x5c = [leaf, ...]
     // is the request object's chain (the wallet checks
@@ -410,6 +605,11 @@ async fn create_verifier_request(
         "type": "verifier_request",
         "request_id": request_id,
         "nonce": nonce,
+        // The seat's DCQL format pin (DESIGN §9a.27): the SERVED request
+        // object rebuilds its dcql_query from this - the fetch surface
+        // has no query parameter, so the creator's choice rides the
+        // stored pending.
+        "credential_format": credential_format,
         // §9a.30.7 (A7): the PKCE verifier - checked at the eventual
         // token exchange against the code_verifier.
         "pkce_verifier": pkce_verifier,
@@ -588,14 +788,16 @@ pub async fn vp_request_object(
         // builder below - the served object and the qr_data object are
         // byte-identical in their metadata surface).
         "client_metadata": verifier_client_metadata(pending["enc_pub_jwk"].clone()),
-        "dcql_query": {
-            "credentials": [ {
-                "id": "pid-credential",
-                "format": "dc+sd-jwt",
-                "meta": { "vct_values": ["urn:eudi:pid:1"] },
-                "claims": [ {"path": ["family_name"]}, {"path": ["given_name"]}, {"path": ["acr"]} ],
-            } ]
-        },
+        // The DCQL query REBUILT from the pending's format pin (DESIGN
+        // §9a.27): the suite's wallet consumes THIS object (the
+        // effective authorization request merges the served object's
+        // claims over the HTTP params), so the format-homogeneous
+        // entries ride the SAME table the creator used - the iso_mdl
+        // seats' per-entry format check sees ONLY mso_mdoc.
+        "dcql_query": verifier_dcql_entries(
+            pending["credential_format"].as_str(),
+        )
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?,
     });
 
     // The POST intake (request_uri_method=post): the wallet_nonce echo.
@@ -722,6 +924,13 @@ async fn vp_response_inner(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let vp_token: String;
+    // The JWE-resolved pending request (the envelope's `kid` selects
+    // the request - DESIGN §9a.27): BOTH the decrypt paths set it, and
+    // it rides the mdoc branch where the wallet's direct_post.jwt body
+    // carries NO `state` form param (the OIDF suite's
+    // VP1FinalEncryptVPResponse posts `response=<JWE>` ALONE; the
+    // stateless envelope key alias is the request's binding).
+    let mut resolved_pending: Option<serde_json::Value> = None;
     if content_type.starts_with("application/jwt") {
         // JWE decrypt with the pending request's ephemeral enc key -
         // the JWE's `kid`/`iss` selects the request (the nonce is
@@ -729,7 +938,8 @@ async fn vp_response_inner(
         let body_str = String::from_utf8(body.to_vec())
             .map_err(|_| (StatusCode::BAD_REQUEST, "jwt body not utf-8".to_string()))?;
         let decrypted = decrypt_vp_jwe(&state, &body_str).await?;
-        vp_token = decrypted;
+        resolved_pending = Some(decrypted.pending);
+        vp_token = decrypted.vp_token;
     } else {
         // Form: the direct_post body is application/x-www-form-urlencoded
         // (vp_token=...); the direct_post.jwt form carries the JWE in the
@@ -773,7 +983,8 @@ async fn vp_response_inner(
             if k == "response" {
                 let jwe = urldecode(v);
                 let decrypted = decrypt_vp_jwe(&state, &jwe).await?;
-                got = Some(decrypted);
+                resolved_pending = Some(decrypted.pending);
+                got = Some(decrypted.vp_token);
                 break;
             }
         }
@@ -784,17 +995,28 @@ async fn vp_response_inner(
     // The DCQL response object: `vp_token` as a JSON object keyed by
     // the credential id, each value an ARRAY of unpadded-base64url
     // DeviceResponse documents (18013-7). The mdoc flow carries NO KB
-    // JWT - the request resolves by the `state` parameter (the
-    // wallet's OAuth state from the authorize redirect), and the
-    // transcript binds the device signature.
-    if let Some(mdoc_result) = handle_mdoc_vp_response(&state, &headers, &vp_token).await? {
+    // JWT - the request resolves by the `state` parameter when the
+    // wallet posts one, or by the JWE envelope's kid alias on the
+    // encrypted path (DESIGN §9a.27 - the OIDF wallet posts
+    // `response=<JWE>` with no state field), and the transcript binds
+    // the device signature.
+    if let Some(mdoc_result) =
+        handle_mdoc_vp_response(&state, &headers, &vp_token, resolved_pending.take()).await?
+    {
         return Ok(mdoc_result.into_response());
     }
 
     // ── SD-JWT/KB-JWT verification (design 9a.27) ─────────────
+    // The DCQL object form ({"<credential-id>": [compact]}) normalizes
+    // to its FIRST entry's compact - the suite's single-credential
+    // cells present one entry, and the KB verification consumes the
+    // compact form (DESIGN §9a.27).
+    let vp_token_compact = sdjwt_compact_of(&vp_token).ok_or_else(|| {
+        (StatusCode::BAD_REQUEST, "presentation carries no KB nonce".to_string())
+    })?;
     // The presentation's FIRST nonce: the KB's `nonce` claims the
     // request; the request is looked up BY that nonce (single-use).
-    let kb_nonce = kb_nonce_of(&vp_token).ok_or_else(|| {
+    let kb_nonce = kb_nonce_of(&vp_token_compact).ok_or_else(|| {
         (StatusCode::BAD_REQUEST, "presentation carries no KB nonce".to_string())
     })?;
     let conn = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
@@ -864,7 +1086,7 @@ async fn vp_response_inner(
     // fetch and the verify share the tokio worker). The verify's
     // sync callback answers from the PRE-FETCHED result.
     let status_prefetch = {
-        let compact_parts: Vec<&str> = vp_token.split('~').collect();
+        let compact_parts: Vec<&str> = vp_token_compact.split('~').collect();
         let issuer_jwt = compact_parts.first().copied().unwrap_or_default();
         let payload = sentin8::auth::jwt::decode_payload(issuer_jwt).ok();
         let status = payload.as_ref().and_then(|p| p.get("status")).cloned();
@@ -882,7 +1104,7 @@ async fn vp_response_inner(
     };
     let status_prefetch = status_prefetch.unwrap_or(Ok(false));
     let verified = crate::sd_jwt::verify_presentation(
-        &vp_token,
+        &vp_token_compact,
         &issuer_keys,
         None, // the KB key derives from the credential's cnf.jwk (§9a.27)
         Some(&expectation),
@@ -900,9 +1122,19 @@ async fn vp_response_inner(
         return Err((StatusCode::FORBIDDEN, format!("credential issuer '{}' is not trusted", verified.issuer)));
     }
 
-    // DCQL satisfaction (design 9a.27): the presentation's disclosed
-    // claims cover the query's requested credential claims.
-    let _claims = &verified.claims; // (path-level satisfaction - the suite's DCQL validator re-checks)
+    // DCQL satisfaction (OID4VP-1final §6.4, design §9a.27): the
+    // presentation MUST satisfy the request's credential query - the
+    // format family, the `meta.vct_values` (dc+sd-jwt) match, and the
+    // requested claim paths. A presentation that verifies cryptographically
+    // but answers a DIFFERENT query is a REJECT (the suite's
+    // `wrong-vct` negative module proves the gap when this is skipped: a
+    // credential whose vct is not the requested one would otherwise be
+    // accepted).
+    let request_dcql = verifier_dcql_entries(
+        pending.get("credential_format").and_then(|v| v.as_str()),
+    )
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    verify_sd_jwt_dcql_satisfaction(&request_dcql, &verified.claims)?;
 
     // LoA + user find-or-create (the OLD verified surface kept).
     let presented_loa = verified
@@ -1036,6 +1268,7 @@ async fn handle_mdoc_vp_response(
     state: &AppState,
     headers: &HeaderMap,
     vp_token: &str,
+    resolved_pending: Option<serde_json::Value>,
 ) -> Result<Option<axum::response::Response>, (StatusCode, String)> {
     // Detect the DCQL object form: {"<credential-id>": ["<b64url>"]}.
     let trimmed = vp_token.trim();
@@ -1053,43 +1286,87 @@ async fn handle_mdoc_vp_response(
             "a wallet that cannot return any presentations must return an error response".into(),
         ));
     }
-    // Resolve the pending request by the `state` parameter (the mdoc
-    // flow carries no KB JWT - the OAuth state names the request).
-    let oauth_state = headers
-        .get("x-state")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string)
-        .or_else(|| obj.get("_state").and_then(|v| v.as_str()).map(str::to_string))
-        .ok_or((
-            StatusCode::BAD_REQUEST,
-            "the mdoc presentation carries no state".into(),
-        ))?;
-    let conn = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let pending_key = format!("auth:vp:state:{oauth_state}");
-    let pending: Option<String> = conn
-        .get(&pending_key)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let Some(pending) = pending else {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "unknown or expired presentation request".into(),
-        ));
+    // The MDOC selection: the mdoc entries are the UNPADDED-base64url
+    // CBOR DeviceResponses (no dot); the SD-JWT path's entries are
+    // compact JWTs riding dots. The sdjwtvc suite cells wrap their KB
+    // presentation in the SAME {"credential-id": [token]} object - the
+    // object shape alone does NOT select this branch: an object whose
+    // entries all carry dots is the SD-JWT DCQL form and falls through
+    // to the KB branch (DESIGN §9a.27).
+    let any_mdoc_entry = obj.values().any(|v| {
+        v.as_array()
+            .map(|arr| {
+                arr.iter().any(|e| {
+                    e.as_str()
+                        .map(|s| !s.is_empty() && !s.contains('.'))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    });
+    if !any_mdoc_entry {
+        // The SD-JWT DCQL object form - the KB branch owns it.
+        return Ok(None);
+    }
+    // Resolve the pending request: the JWE envelope's kid alias (the
+    // encrypted path - the OIDF wallet's direct_post.jwt body carries
+    // NO `state` form param, the envelope key alias is the request's
+    // binding) or the `state` parameter (the unencrypted direct_post
+    // wallet flow - the OAuth state names the request).
+    let (conn, pending) = match resolved_pending {
+        Some(p) => {
+            let conn = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            (conn, p)
+        }
+        None => {
+            let oauth_state = headers
+                .get("x-state")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+                .or_else(|| obj.get("_state").and_then(|v| v.as_str()).map(str::to_string))
+                .ok_or((
+                    StatusCode::BAD_REQUEST,
+                    "the mdoc presentation carries no state".into(),
+                ))?;
+            let conn = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let pending_key = format!("auth:vp:state:{oauth_state}");
+            let pending: Option<String> = conn
+                .get(&pending_key)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let Some(pending) = pending else {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "unknown or expired presentation request".into(),
+                ));
+            };
+            let pending: serde_json::Value = serde_json::from_str(&pending).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("pending decode: {e}"),
+                )
+            })?;
+            // Single-use: delete BEFORE verification (the encrypted
+            // path's deletion rides decrypt_vp_jwe's alias clearing).
+            let _: Result<(), _> = conn.del(&pending_key).await;
+            (conn, pending)
+        }
     };
-    let pending: serde_json::Value = serde_json::from_str(&pending).map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("pending decode: {e}"),
-        )
-    })?;
-    // Single-use: delete BEFORE verification.
-    let _: Result<(), _> = conn.del(&pending_key).await;
     let pending_env: Uuid = pending
         .get("env_id")
         .and_then(|s| Uuid::parse_str(s.as_str().unwrap_or("")).ok())
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "pending request missing env".into()))?;
+    // The request's DCQL format pin (the same table the creator and the
+    // served object use - design §9a.27): the mdoc branch's query
+    // enforcement reads it.
+    let resolved_format = pending
+        .get("credential_format")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
     let Some(cfg) = load_wallet_connection(state, pending_env).await? else {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -1108,7 +1385,15 @@ async fn handle_mdoc_vp_response(
     let trusted_mdoc_ds = cfg.trusted_mdoc_ds.clone();
 
     // The transcript inputs (the pending request's client_id/nonce +
-    // the response_uri): the redirect-mode B.2.6.1 form.
+    // the response_uri): the redirect-mode B.2.6.1 form. The third
+    // member = the RFC 7638 RAW thumbprint of the request's
+    // response-encryption JWK (DESIGN §9a.27): the suite's
+    // OpenID4VPHandover builder hashes `client_metadata.jwks`'
+    // selected encryption key and binds the RAW 32 bytes into the
+    // HandoverInfo - a presentation's device signature covers the
+    // transcript, so the verifier-side re-derivation MUST bind the
+    // same thumbprint the wallet-side mint consumed (an absent
+    // thumbprint desynchronizes every direct_post.jwt mdoc cell).
     let request_client_id = pending
         .get("client_id")
         .and_then(|v| v.as_str())
@@ -1120,10 +1405,14 @@ async fn handle_mdoc_vp_response(
         .unwrap_or_default()
         .to_string();
     let response_uri = format!("{}/oauth/vp/response", resolve_issuer(&state.config, headers));
+    let enc_thumbprint: Option<[u8; 32]> = pending
+        .get("enc_pub_jwk")
+        .filter(|j| !j.is_null())
+        .and_then(|j| sentin8::mdoc::jwk_thumbprint_raw(j).ok());
     let transcript = sentin8::mdoc::transcript::redirect_transcript(
         &request_client_id,
         &request_nonce,
-        None,
+        enc_thumbprint.as_ref().map(|t| t.as_slice()),
         &response_uri,
     )
     .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
@@ -1161,7 +1450,112 @@ async fn handle_mdoc_vp_response(
                         }),
                     ));
                 }
+                // DCQL enforcement (OID4VP-1final §6.4/§6.4.1, design
+                // §9a.27): the presented docType MUST be one the request's
+                // query asks for. The pending record's format pin selects
+                // the query, so an unrequested doctype is a REJECT (a
+                // cryptographically valid document answering a DIFFERENT
+                // query is not an acceptance).
+                let request_dcql = verifier_dcql_entries(
+                    resolved_format.as_deref(),
+                )
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                let requested_doctypes: Vec<&str> = request_dcql
+                    .get("credentials")
+                    .and_then(|c| c.as_array())
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .filter(|entry| {
+                                entry.get("format").and_then(|f| f.as_str())
+                                    == Some("mso_mdoc")
+                            })
+                            .filter_map(|entry| {
+                                entry
+                                    .pointer("/meta/doctype_value")
+                                    .and_then(|v| v.as_str())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !requested_doctypes.is_empty()
+                    && !requested_doctypes.iter().any(|d| *d == doc.doc_type)
+                {
+                    return Err((
+                        StatusCode::UNAUTHORIZED,
+                        format!(
+                            "the presented document's docType '{}' does not match the requested {}",
+                            doc.doc_type,
+                            requested_doctypes.join(", ")
+                        ),
+                    ));
+                }
                 mdoc_issuer = Some(doc.doc_type.clone());
+            }
+        }
+    }
+
+    // The MSO's revocation-pointer fetch (DESIGN §9a.27 - the seat's
+    // EnsureVerifierFetchedRevocationList): the presented credential's
+    // `status` member names a status list the VERIFIER must fetched +
+    // read (the suite's CWT list: statuslists/<idx> on the rig). The
+    // fetch registers the suite's revocation_list_fetched flag; the
+    // revoked-credential cell's presentation carries a bit that reads
+    // revoked - the 401 (invalid_token) is the revocation verdict; the
+    // happy cell's bit reads valid and the flow completes. A fetch or
+    // decode failure degrades to the 403 verdict (the credential's
+    // revocation state cannot be relied on - never silently accepted).
+    // The ref extraction runs SYNC (a plain loop - the closure's
+    // lifetime variance stays inside the async route's bounds).
+    let mut mdoc_status_ref: Option<sentin8::mdoc::device_response::StatusReference> =
+        None;
+    for entries in obj.values() {
+        let Some(arr) = entries.as_array() else { continue };
+        for entry in arr {
+            let Some(b64) = entry.as_str() else { continue };
+            let Ok(docs) = sentin8::mdoc::device_response::parse_device_response(b64)
+            else {
+                continue;
+            };
+            for doc in docs {
+                if doc.status_ref.is_some() {
+                    mdoc_status_ref = doc.status_ref;
+                }
+            }
+        }
+    }
+    if let Some(status_ref) = mdoc_status_ref {
+        // The mechanism decides the fetch + the verdict input: the
+        // STATUS-LIST arm reads a bit at `idx` (1 = revoked); the
+        // IDENTIFIER-LIST arm checks the credential's opaque `id` for
+        // membership in the served list (present = revoked).
+        let revoked = if status_ref.mechanism == "identifier_list" {
+            match status_ref.identifier.as_deref() {
+                Some(id) => check_identifier_list(
+                    &state.config.valkey_url,
+                    &status_ref.uri,
+                    id,
+                )
+                .await,
+                None => Err("the identifier-list status carries no id".to_string()),
+            }
+        } else {
+            fetch_status_bit(&state.config.valkey_url, &status_ref.uri, status_ref.idx)
+                .await
+        };
+        match revoked {
+            Ok(false) => {}
+            Ok(true) => {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    "the presented credential's MSO is revoked by its status list".into(),
+                ));
+            }
+            Err(fetch_err) => {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    format!("the credential's status list is unverifiable: {fetch_err}"),
+                ));
             }
         }
     }
@@ -1436,10 +1830,19 @@ td.k {{ color: #667085; width: 34%; font-weight: 600; }}
 /// pending request's ephemeral enc key - the request is looked up BY
 /// the envelope's kid claim (the ephemeral key's kid rode
 /// client_metadata.jwks). Returns the DECRYPTED payload's vp_token.
+/// The JWE-opened vp_token + the pending request the envelope's `kid`
+/// resolved (DESIGN §9a.27): the encrypted direct_post.jwt response
+/// carries no `state` form param - the envelope's key alias binds the
+/// request.
+struct DecryptedVpToken {
+    vp_token: String,
+    pending: serde_json::Value,
+}
+
 async fn decrypt_vp_jwe(
     state: &AppState,
     envelope: &str,
-) -> Result<String, (StatusCode, String)> {
+) -> Result<DecryptedVpToken, (StatusCode, String)> {
     // The JWE header's kid = the pending request's enc key kid; the
     // request alias is auth:vp:jwekid:{kid}.
     use base64::Engine as _;
@@ -1498,44 +1901,80 @@ async fn decrypt_vp_jwe(
         .map_err(|e| (StatusCode::UNAUTHORIZED, format!("jwe decrypt: {e:?}")))?;
     let claims: serde_json::Value = serde_json::from_slice(&payload)
         .map_err(|e| (StatusCode::BAD_REQUEST, format!("jwe payload: {e}")))?;
-    claims
+    // Single-use: the envelope may be opened ONCE per request - clear
+    // BOTH aliases (the kid alias resolved here and the nonce alias the
+    // KB/branch paths use). The mdoc branch takes the pending VALUE
+    // (no re-read); the sd-jwt branch still re-resolves by the nonce,
+    // so the nonce alias clearing happens there - keep it registered.
+    let _: Result<(), _> = conn
+        .del(format!("auth:vp:jwekid:{kid}"))
+        .await;
+    let vp_token = claims
         .get("vp_token")
         .map(|vp| match vp {
-            // The DCQL form (OID4VP-1final 6.2): vp_token is a JSON
-            // object mapping credential ids to token strings - the
-            // single-credential cell presents one entry; extract it.
-            serde_json::Value::Object(map) => map
-                .values()
-                .find_map(|v| {
-                    // The per-credential value is a JSON ARRAY of
-                    // compact tokens (the sd-jwt + its disclosures as
-                    // one string, or a multi-document set).
-                    match v {
-                        serde_json::Value::Array(arr) => arr
-                            .iter()
-                            .find_map(|e| e.as_str().map(str::to_string)),
-                        serde_json::Value::String(s) => Some(s.clone()),
-                        _ => None,
-                    }
-                })
-                .ok_or_else(|| {
-                    (StatusCode::BAD_REQUEST, "jwe payload vp_token empty".into())
-                }),
+            // The DCQL form (OID4VP-1final 6.2): vp_token rides the JSON
+            // object VERBATIM ({"<credential-id>": ["<doc>"]}) - the
+            // mdoc branch keys on this object shape and the sd-jwt
+            // branch reads the KB nonce from a compact entry; unwrapping
+            // here loses the DCQL keying the mdoc resolution needs.
+            serde_json::Value::Object(_) => serde_json::to_string(&vp)
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("vp_token encode: {e}"))),
             // The single-token form (the legacy presentation flow).
             serde_json::Value::String(s) => Ok(s.clone()),
             _ => Err((StatusCode::BAD_REQUEST, "jwe payload vp_token missing".into())),
         })
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "jwe payload vp_token missing".into()))?
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "jwe payload vp_token missing".into()))?;
+    Ok(DecryptedVpToken {
+        vp_token: vp_token?,
+        pending,
+    })
 }
 
 /// The KB-JWT's `nonce` claim (the presentation request binding) -
 /// decoded WITHOUT verification (the nonce selects the pending request;
 /// the signature verify happens after).
 fn kb_nonce_of(vp_token: &str) -> Option<String> {
+    // The DCQL object form ({"<credential-id>": [compact...]}): the KB
+    // nonce rides the FIRST entry's KB segment - the suite's single-
+    // credential cell presents one entry (DESIGN §9a.27).
+    if vp_token.trim().starts_with('{') {
+        let parsed: serde_json::Value = serde_json::from_str(vp_token.trim()).ok()?;
+        for v in parsed.as_object()?.values() {
+            let arr = v.as_array()?;
+            let compact = arr.first()?.as_str()?;
+            let kb = compact.split('~').last()?;
+            let claims = sentin8::auth::jwt::decode_payload(kb).ok()?;
+            if let Some(n) = claims.get("nonce").and_then(|n| n.as_str()) {
+                return Some(n.to_string());
+            }
+        }
+        return None;
+    }
     let compact: Vec<&str> = vp_token.split('~').collect();
     let kb = compact.last()?;
     let claims = sentin8::auth::jwt::decode_payload(kb).ok()?;
     claims.get("nonce")?.as_str().map(str::to_string)
+}
+
+/// The SD-JWT COMPACT form of a presentation: the DCQL object form
+/// ({"<credential-id>": [compact]}) normalizes to its FIRST entry -
+/// the KB verification + the status prefetch consume the compact
+/// (DESIGN §9a.27). The compact form passes through unchanged.
+fn sdjwt_compact_of(vp_token: &str) -> Option<String> {
+    let trimmed = vp_token.trim();
+    if !trimmed.starts_with('{') {
+        return Some(trimmed.to_string());
+    }
+    let parsed: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let _obj = parsed.as_object()?;
+    for v in parsed.as_object()?.values() {
+        let arr = v.as_array()?;
+        let compact = arr.first()?.as_str()?;
+        if compact.contains('.') {
+            return Some(compact.to_string());
+        }
+    }
+    None
 }
 
 /// The ephemeral enc key's kid → pending alias (the encrypted response's
@@ -1680,23 +2119,216 @@ async fn fetch_status_list_doc(_valkey_url: &str, uri: &str) -> Result<serde_jso
         .send()
         .await
         .map_err(|e| format!("status list fetch: {e}"))?;
-    let text = resp
-        .text()
+    let body = resp
+        .bytes()
         .await
         .map_err(|e| format!("status list read: {e}"))?;
     // The JSON document form first (the plain status-list shape).
-    if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) {
+    if let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&body) {
         return Ok(doc);
     }
     // The JWT form: decode the payload segment (three-part compact).
-    let payload_b64 = text
-        .split('.')
-        .nth(1)
-        .ok_or_else(|| "status list body is neither JSON nor a JWT".to_string())?;
-    let payload = sentin8::auth::jwt::decode_payload(&text)
-        .map_err(|e| format!("status list jwt payload: {e}"))?;
-    let _ = payload_b64;
-    Ok(payload)
+    if let Ok(text) = std::str::from_utf8(&body) {
+        if let Ok(payload) = sentin8::auth::jwt::decode_payload(text) {
+            return Ok(payload);
+        }
+    }
+    // The CWT form (OTSL-5.2): raw CBOR - Tag18(#6.18 COSE Sign1)
+    // wrapping [protected, {}, payload(CWT map), signature]; the CWT
+    // map carries claim 6 (iat), 4 (exp), 2 (sub) and 65533, whose
+    // value is the STATUS LIST map {Tstr("bits"): N, Tstr("lst"):
+    // compressed}. Answer the JWT-shaped doc
+    // {status_list: {bits, lst}} so the shared bit reader consumes it.
+    cwt_status_list_doc(&body)
+}
+
+/// The identifier-list membership check (18013-7 §12.3.6.3 + the OTSL
+/// identifier-list CWT): fetch the served token and test whether the
+/// credential's opaque id rides the `identifiers` map. The suite's
+/// `CwtIdentifierListTokenBuilder` mints claim 65530 =
+/// `{"identifiers": {<bstr id>: {}}}` (the valid id + 3 decoys), so a
+/// PRESENT id is the revoked verdict.
+///
+/// # Errors
+/// Transport/decode failures (surfaced as the unverifiable verdict).
+async fn check_identifier_list(
+    valkey_url: &str,
+    uri: &str,
+    identifier_b64: &str,
+) -> Result<bool, String> {
+    use base64::Engine as _;
+    let target = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(identifier_b64)
+        .map_err(|e| format!("identifier decode: {e}"))?;
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let body = http
+        .get(uri)
+        .send()
+        .await
+        .map_err(|e| format!("identifier list fetch: {e}"))?
+        .bytes()
+        .await
+        .map_err(|e| format!("identifier list read: {e}"))?;
+    let _ = valkey_url;
+    let listed = identifier_list_contains(&body, &target)?;
+    Ok(listed)
+}
+
+/// Test whether the identifier `target` rides the served identifier-list
+/// token's `identifiers` map (claim 65530, text key "identifiers").
+///
+/// # Errors
+/// Descriptive strings on a body that is not an identifier-list CWT.
+fn identifier_list_contains(body: &[u8], target: &[u8]) -> Result<bool, String> {
+    use base64::Engine as _;
+    use ciborium::value::Value;
+    let v: Value =
+        ciborium::from_reader(body).map_err(|e| format!("identifier list cbor: {e}"))?;
+    // Tag18(COSE_Sign1 bytes) or the bare 4-element array.
+    let sign1 = match &v {
+        Value::Tag(18, inner) => {
+            let bytes = inner
+                .as_bytes()
+                .cloned()
+                .ok_or("the identifier list Tag18 wraps no byte string")?;
+            ciborium::from_reader::<Value, _>(bytes.as_slice())
+                .map_err(|e| format!("identifier list sign1: {e}"))?
+        }
+        Value::Array(items) if items.len() == 4 => v.clone(),
+        _ => return Err("the identifier list carries no Tag18 Sign1".into()),
+    };
+    let payload = sign1
+        .as_array()
+        .and_then(|a| a.get(2))
+        .and_then(|p| p.as_bytes())
+        .ok_or("the identifier list carries no payload")?;
+    let claims: Value = ciborium::from_reader(payload.as_slice())
+        .map_err(|e| format!("identifier list claims: {e}"))?;
+    let pairs = claims.as_map().ok_or("the identifier list payload is not a map")?;
+    let node = pairs
+        .iter()
+        .find(|(k, _)| {
+            k.as_text() == Some("identifiers")
+                || k.as_integer()
+                    .map(|i| Into::<i128>::into(i) == 65530)
+                    .unwrap_or(false)
+        })
+        .map(|(_, v)| v)
+        .ok_or("the identifier list carries no identifiers claim (65530)")?;
+    let node = node
+        .as_tag()
+        .map(|(_, inner)| inner.clone())
+        .unwrap_or_else(|| node.clone());
+    let ids = match node.as_map() {
+        Some(pairs) => pairs,
+        None => return Ok(false),
+    };
+    for (k, _) in ids {
+        // The suite keys each id as a BSTR; a text key is tolerated.
+        if let Some(b) = k.as_bytes() {
+            if b.as_slice() == target {
+                return Ok(true);
+            }
+        } else if let Some(t) = k.as_text() {
+            if t == base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(target) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// The CWT status-list token decode (OTSL-5.2): peel the Tag18
+/// COSE_Sign1, read the CWT map's `status_list` claim (label 65533),
+/// and re-render the {status_list: {bits, lst}} shape of the JWT form.
+///
+/// # Errors
+/// Descriptive strings on a non-CWT body or malformed members.
+fn cwt_status_list_doc(body: &[u8]) -> Result<serde_json::Value, String> {
+    use ciborium::value::Value;
+    let Ok(v) = ciborium::from_reader::<Value, _>(body) else {
+        return Err("status list body is neither JSON, a JWT, nor a CWT".into());
+    };
+    let sign1 = match &v {
+        Value::Tag(18, inner) => {
+            let inner_bytes = inner
+                .as_bytes()
+                .cloned()
+                .or_else(|| {
+                    let mut buf = Vec::new();
+                    ciborium::into_writer(&**inner, &mut buf).ok()?;
+                    Some(buf)
+                })
+                .ok_or("the CWT Tag18 wraps no byte string")?;
+            ciborium::from_reader::<Value, _>(inner_bytes.as_slice())
+                .map_err(|_| "the CWT Sign1 does not decode")?
+        }
+        Value::Array(items) if items.len() == 4 => v.clone(),
+        _ => return Err("the status list CWT carries no Tag18 Sign1".into()),
+    };
+    let arr = sign1.as_array().ok_or("the CWT Sign1 is not an array")?;
+    let payload = arr
+        .get(2)
+        .and_then(|p| p.as_bytes())
+        .ok_or("the CWT Sign1 carries no payload")?;
+    let claims =
+        ciborium::from_reader::<Value, _>(payload.as_slice())
+            .map_err(|_| "the CWT payload does not decode")?;
+    let pairs = claims.as_map().ok_or("the CWT payload is not a map")?;
+    // Claim 65534 = the status list (the suite's
+    // CwtStatusListTokenBuilder claims map: {2: sub, 4: exp, 6: iat,
+    // 65534: <status list>}). Text keys ("status_list"), the int
+    // labels 65534/65533, and their Tag wrappers are all accepted.
+    let list_v = pairs
+        .iter()
+        .find(|(k, _)| {
+            k.as_text() == Some("status_list")
+                || k.as_tag().map(|(n, _)| n == 65534 || n == 65533).unwrap_or(false)
+                || k.as_integer()
+                    .map(|i| {
+                        let n: i128 = i.into();
+                        n == 65534 || n == 65533
+                    })
+                    .unwrap_or(false)
+        })
+        .map(|(_, v)| v)
+        .ok_or("the CWT carries no status_list claim (65534)")?;
+    let list = list_v
+        .as_tag()
+        .map(|(_, inner)| inner.clone())
+        .unwrap_or_else(|| list_v.clone());
+    let list_pairs = list.as_map().ok_or("the status list claim is not a map")?;
+    let get_int = |key: &str| -> Option<u32> {
+        list_pairs
+            .iter()
+            .find(|(k, _)| k.as_text() == Some(key))
+            .and_then(|(_, v)| {
+                let i: i128 = v.as_integer()?.into();
+                u32::try_from(i).ok()
+            })
+    };
+    let bits = get_int("bits").unwrap_or(1);
+    // The lst VALUE is a CBOR bstr (the multipaz/OTSL form) - some
+    // producers emit it as text. Read BOTH forms; never abort on the
+    // text-only miss (the bstr is the normative shape).
+    let lst_owned = list_pairs
+        .iter()
+        .find(|(k, _)| k.as_text() == Some("lst"))
+        .and_then(|(_, v)| {
+            if let Some(b) = v.as_bytes() {
+                use base64::Engine as _;
+                Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b))
+            } else {
+                v.as_text().map(str::to_string)
+            }
+        })
+        .ok_or("the status list carries no lst")?;
+    Ok(serde_json::json!({
+        "status_list": { "bits": bits, "lst": lst_owned },
+    }))
 }
 
 /// Fetch (Valkey-cached 5 min) + read the revocation bit for `entry`.
@@ -2152,7 +2784,7 @@ pub async fn credential_status(
     // ES256 and keep the header's embedded `jwk` - the OIDF
     // status-list signature condition verifies from the embedded jwk.
     let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
-    let chain_x5c = match pem_profile_to_x5c(&profile) {
+    let profile_chain_x5c = match pem_profile_to_x5c(&profile) {
         Some(chain) if !chain.is_empty() => {
             let leaf_bound = crate::x5c_leaf::leaf_ec_point_b64(&chain.first().cloned().unwrap_or_default())
                 .ok()
@@ -2166,17 +2798,224 @@ pub async fn credential_status(
         }
         _ => None,
     };
+    // The suite's x5c chain conditions (AbstractValidateX5cCertificate
+    // Chain -> X509CertificateUtil.validateX5cCertificateChain) build the
+    // PKIX path as member[i] signed by member[i+1]: the chain MUST carry
+    // leaf -> true intermediates only. The seed's SIBLING leaves (the B.9
+    // status signer rides the profile's chain PEM bound to the SAME key)
+    // would make member[1] read as the ISSUER of member[0] - the PKIX
+    // INVALID_KEY_USAGE failure - so every chain member whose EC point
+    // binds a persisted key beyond the leaf is dropped: the chain
+    // collapses to [ds_leaf], and PKIX anchors directly on the CA.
+    let chain_x5c = profile_chain_x5c.as_ref().map(|chain| {
+        let mut out = vec![chain[0].clone()];
+        let leaf_point = crate::x5c_leaf::leaf_ec_point_b64(&chain[0]).ok();
+        for cert in chain.iter().skip(1) {
+            let point = crate::x5c_leaf::leaf_ec_point_b64(cert).ok();
+            // A sibling seed leaf binds a key; a true intermediate (the
+            // platform CA) does not. Siblings never sign the leaf.
+            if leaf_point.is_some() && point.is_some() {
+                continue;
+            }
+            out.push(cert.clone());
+        }
+        out
+    });
+    // The CWT's x5chain leaf (Table B.9 shape, DESIGN §9a.19x): the
+    // profile's chain members after the DS leaf carry the seed-minted
+    // STATUS signer leaf (bound to the SAME key, NO extended key usage -
+    // a critical EKU on the status signer is a B.9 recommendation
+    // violation the suite's ValidateMdocRevocationListSignerCertificate
+    // Profile reports; the DS profile demands the critical form on the
+    // DS leaf they cannot coexist on one certificate). A SINGLE-member
+    // x5chain - PKIX builds the path to the trust anchor directly (two
+    // sibling leaves would make the validator read member[1] as the
+    // ISSUER of member[0], the INVALID_KEY_USAGE failure class).
+    let cwt_x5c = profile_chain_x5c
+        .as_ref()
+        .and_then(|chain| {
+            let sibling = (crate::x5c_leaf::leaf_ec_point_b64(&chain[0]).ok()
+                .map(|leaf| state.keys.binds_leaf_point(&leaf))
+                .unwrap_or(false))
+                .then(|| chain.get(1))
+                .flatten()
+                .cloned();
+            sibling
+        })
+        .map(|cert| {
+            let valid = crate::x5c_leaf::leaf_ec_point_b64(&cert)
+                .ok()
+                .map(|point| state.keys.binds_leaf_point(&point))
+                .unwrap_or(false);
+            if valid {
+                vec![cert]
+            } else {
+                profile_chain_x5c.clone().unwrap_or_default()
+            }
+        })
+        .or_else(|| profile_chain_x5c.clone());
     let token = crate::jwks::SigningKeys::status_list_jwt(&state.keys, &claims, &jwk_hdr, chain_x5c.as_deref())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("{e} - the status-list token was not minted")))
         .unwrap_or_default();
     if token.is_empty() {
         return (StatusCode::INTERNAL_SERVER_ERROR, "the status-list token was not minted".to_string()).into_response();
     }
-    (
-        [(axum::http::header::CONTENT_TYPE, "application/statuslist+jwt")],
-        token,
-    )
-        .into_response()
+    // THE DUAL REVOCATION FORM: the mdoc path (ISO/IEC 18013-5 12.3.6.3)
+    // requests the CWT (Accept: application/statuslist+cwt, FetchMdocRevo
+    // cationList) and the suite's CWT conditions parse a raw CBOR
+    // COSE_Sign1; the OAuth status-list consumers (the sd-jwt family)
+    // keep the JWT form. Content negotiation by the request's Accept.
+    let accepts_cwt = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("statuslist+cwt"))
+        .unwrap_or(false);
+    if accepts_cwt {
+        let iat = now;
+        let exp = now + 86_400;
+        // The mdoc CWT's `lst` = the RAW (uncompressed) bitstring bytes
+        // (12.3.6.3: no DEFLATE on the CWT form - the ISO body carries
+        // the bits directly).
+        // The CWT's `lst` = the DEFLATE-compressed bitstring BYTES (the
+        // same Zlib body the JWT form base64s - the suite's
+        // ExtractMdocRevocationStatus decodes with TokenStatusList.decode
+        // Compressed). Produce it directly from the bits (no base64 hop).
+        let bytes_len = ((list_cap.unwrap_or(16) as usize) + 7) / 8;
+        let mut bits = vec![0u8; bytes_len];
+        for (set, idx) in &entries {
+            if *set != 0 {
+                let i = (*idx as usize) % (bytes_len * 8);
+                bits[i / 8] |= 1u8 << (i % 8);
+            }
+        }
+        use std::io::Write as _;
+        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = enc.write_all(&bits);
+        let mso_lst_raw = enc.finish().unwrap_or_default();
+        let cwt = match state.keys.status_list_cwt(
+            // The sub MUST EQUAL the MSO's status_list element uri (the
+            // suite's CwtFormat check compares them).
+            &format!(
+                "{}/oauth/credentials/status/{id}",
+                crate::oauth::resolve_issuer(&state.config, &headers)
+            ),
+            iat,
+            exp,
+            1,
+            &mso_lst_raw,
+            cwt_x5c.as_deref(),
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("cwt mint: {e}"),
+                )
+                    .into_response()
+            }
+        };
+        (
+            [(axum::http::header::CONTENT_TYPE, "application/statuslist+cwt")],
+            cwt,
+        )
+            .into_response()
+    } else {
+        (
+            [(axum::http::header::CONTENT_TYPE, "application/statuslist+jwt")],
+            token,
+        )
+            .into_response()
+    }
+}
+
+/// `GET /oauth/credentials/issuance-crl` - the env's ISSUANCE CA's
+/// certificate revocation list (§9a.19x certificate-profile pass).
+///
+/// The mdoc DS certificate (the profile's issuance leaf) names this URL
+/// as its CRL Distribution Point; the suite's `FetchMdocDsCertificateCrl`
+/// fetches it with `Accept: application/pkix-crl` and validates the ISO
+/// 18013-5 CRL shape (issuer DN = the DS certificate's issuer, AKI match,
+/// signature against the IACA key, v2 form, nextUpdate within 90 days).
+/// The CRL is minted by the SEED (the holder of the issuance CA's key -
+/// the 7-day validity covers the campaign window) and rides the env
+/// security profile's `issuance_crl_der_b64`; this endpoint serves those
+/// bytes verbatim. An env without a profile CRL answers 404.
+#[utoipa::path(
+    get,
+    path = "/oauth/credentials/issuance-crl",
+    responses(
+        (status = 200, description = "The issuance CA's CRL (DER)", content_type = "application/pkix-crl"),
+        (status = 404, description = "The env profile carries no issuance CRL"),
+    ),
+    security(),
+    tag = "wallet",
+)]
+pub async fn issuance_crl(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    use base64::Engine as _;
+    let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
+    let crl_b64 = profile.issuance_crl_der_b64;
+    if crl_b64.trim().is_empty() {
+        return (StatusCode::NOT_FOUND, "the env profile carries no issuance CRL".to_string())
+            .into_response();
+    }
+    match base64::engine::general_purpose::STANDARD
+        .decode(crl_b64.trim())
+    {
+        Ok(der) if !der.is_empty() => (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/pkix-crl"),
+                (axum::http::header::CACHE_CONTROL, "max-age=3600"),
+            ],
+            der,
+        )
+            .into_response(),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the profile's issuance CRL is not valid standard-base64".to_string(),
+        )
+            .into_response(),
+    }
+}
+
+/// `GET /v1/crl/{kid}` - the given persisted signing key's self-issued
+/// certificate's revocation list (§9a.19x certificate-profile pass, the
+/// plain posture).
+///
+/// The plain-posture mdoc DS certificate is the key's self-issued
+/// certificate whose issuer IS the leaf itself - the ISO CRL profile
+/// requires the CRL's issuer to equal that DN and the signature to
+/// verify against the same key, so auth mints the CRL per request from
+/// the key's own material (7-day nextUpdate, AKI + CRL Number, no
+/// entries). Unknown `kid` or a key without a certificate answers 404.
+#[utoipa::path(
+    get,
+    path = "/v1/crl/{kid}",
+    params(("kid" = String, Path, description = "The signing key id")),
+    responses(
+        (status = 200, description = "The key's self-issuer CRL (DER)", content_type = "application/pkix-crl"),
+        (status = 404, description = "Unknown kid or no certificate"),
+    ),
+    security(),
+    tag = "wallet",
+)]
+pub async fn key_crl(
+    State(state): State<AppState>,
+    Path(kid): Path<String>,
+) -> Response {
+    match state.keys.crl_for_kid(&kid) {
+        Ok(der) => (
+            [
+                (axum::http::header::CONTENT_TYPE, "application/pkix-crl"),
+                (axum::http::header::CACHE_CONTROL, "max-age=3600"),
+            ],
+            der,
+        )
+            .into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e).into_response(),
+    }
 }
 
 /// The ACTIVE ES256 (or RS256) key's PUBLIC JWK (the `jwk` header member

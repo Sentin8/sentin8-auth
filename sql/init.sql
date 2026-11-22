@@ -1334,6 +1334,14 @@ CREATE TABLE IF NOT EXISTS auth.security_profiles (
     -- environment; empty = the plain-OAuth (jwk-header) form.
     issuance_leaf_pem                   TEXT NOT NULL DEFAULT '',
     issuance_chain_pem                  TEXT NOT NULL DEFAULT '',
+    -- The mdoc DS certificate's CRL (§9a.19x certificate-profile pass):
+    -- the ENV'S ISSUANCE CA's certificate revocation list (standard
+    -- base64 DER) - the ISO 18013-5 CRL profile requires the CRL's
+    -- issuer to be the DS certificate's issuer (the profile CA), so the
+    -- seed (which holds the CA key) mints the v2 CRL at profile-refresh
+    -- time (7-day nextUpdate) and the OP serves the bytes at
+    -- `GET /oauth/credentials/issuance-crl`. Empty = no profile CRL.
+    issuance_crl_der_b64                TEXT NOT NULL DEFAULT '',
 
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()

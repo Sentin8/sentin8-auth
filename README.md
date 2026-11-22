@@ -149,7 +149,16 @@ graph TD
 - **Wallet surface** - OID4VCI issuer (§9a.7 of `DESIGN.md`): issuer
   metadata, `/oauth/credential`, §7.2.1 identifier form, issuance nonce
   (§8.1), batch issuance (§7.3), deferred polling, notifications, and
-  signed status lists; OID4VP verifier (§9a.27): DCQL signed request
+  signed status lists; the mdoc format (§9a.29): `mso_mdoc`
+  configurations, the `eu.europa.ec.eudi.pid.mdoc.1` +
+  `org.iso.18013.5.1.mDL` PID/mDL element mints, MSO revocation CWTs,
+  and the ISO 18013-5 certificate-profile pass (§9a.19x): the DS
+  certificate + status signer carry the critical mdoc EKU, CRL
+  Distribution Points (the per-issuer CRL publisher:
+  `GET /oauth/credentials/issuance-crl` for the env's profile CA,
+  `GET /v1/crl/{kid}` for the self-issued plain posture), Issuer
+  Alternative Names, and the country-scoped subjects. OID4VP verifier
+  (§9a.27): DCQL signed request
   objects (`x509_hash` client identity, per-request ephemeral enc
   keys), `direct_post` / `direct_post.jwt` response verification
   (Key Binding JWT from the credential's `cnf.jwk`, credential
