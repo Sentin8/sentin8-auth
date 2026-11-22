@@ -1281,6 +1281,32 @@ pushed_authorization_request_endpoint" against a host that advertises
 it perfectly well). Direct invocation is only meaningful with the
 triple exported alongside the target.
 
+**An alias admits one live module, so the battery refuses to
+overlap.** A suite alias is a single-flight resource: starting a second
+campaign on an alias whose module is mid-flight makes the suite stop
+the first one (`Stopping test due to alias conflict - before this test
+finished, you have started another test using the same alias`), and the
+victim lands in a terminal `INTERRUPTED` state that no rerun repairs.
+The exposure is worst for the modules that park - the
+`par-attempt-to-use-expired-request_uri` cells `Pausing for 600
+seconds` by design, so every such cell is a ten-minute window in which
+an innocuous-looking second run destroys an hour of work.
+`conformance-run-all.sh` therefore guards twice: an exclusive `flock`
+plus a playwright process scan (local competitors, including a stray
+direct spec run), and a suite query for a live module on the alias
+about to be driven (a campaign started from another host). Both refuse
+rather than queue - a campaign silently waiting behind an unknown one
+hides the real problem.
+
+That suite query has two properties worth recording, because neither is
+visible from the API shape. The plan listing defaults to
+`Sort.unsorted()` (MongoDB natural order, i.e. oldest first), so a
+plain `GET /api/plan?length=15` returns the fifteen oldest plans and
+reports "free" no matter what is running; `order=started,desc` is
+required. And the listing carries no per-module status at all (it is
+null for every module, live or not) - only `GET /api/plan/<id>` does,
+so the check resolves the newest plan per alias and then reads it.
+
 **Deliberately not supported:** driving the Google/GitLab login
 headlessly (fragile + a ToS minefield - the sign-in is the operator's
 one interactive step), and a second "prod-mode" local Docker rig
