@@ -261,6 +261,7 @@ pub fn print(section: Option<String>) -> anyhow::Result<()> {
         service_type: "sentin8:auth",
         subdomain: "auth",
         health_path: "/v1/health",
+        exposure: "external",
         admin_scopes: &[
             // Granular vocabulary (read/write split):
             // admin read endpoints accept `sentin8:auth:admin:read` (or write),

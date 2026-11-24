@@ -1004,51 +1004,43 @@ graph TD
    password per env, seeded through the platform API only (no direct
    SQL). The legacy single-env form (env `cert`, alias `sentin8-local`,
    flat seed-out) remains the DEFAULT for the standard family.
-2c. **Rig domain mode (RIGMODE-1) - the OP hostname is a make
-   selection, not an edit.** The rig runs the OP under one of THREE
-   domain modes, selectable at fleet start (`make
-   conformance-domain-local / -platform / -public`); every consumer
-   (fleet derivation, suite container `extra_hosts`, seed, harness)
-   reads the SAME resolved configuration - no hardcoded domain remains:
-   - `local` (default) - `SENTIN8_DOMAIN=local.sentin8.dev`; the
-     wildcard zone resolves to 127.0.0.1 in public DNS and the suffix is
-     declared in `SENTIN8_ACME_LOCAL_DOMAINS`, so acme signs every
-     platform hostname with the platform CA (HTTP-01 short-circuited).
-     This is the pre-existing loopback shape.
-   - `platform` - `SENTIN8_DOMAIN` = a REAL public domain under the
-     operator's own control (e.g. `oidf.sentin8.dev`, wildcard A → the
-     dev box). The suffix JOINED `SENTIN8_ACME_LOCAL_DOMAINS`, so the
-     leaf ISSUER is still the platform CA - but hostnames now resolve
-     over public DNS to the box's public address: discovery, JWKS,
-     browser, and suite callbacks all ride a non-loopback route.
-   - `public` - the same real domain, suffix NOT declared local:
-     service leaves are issued through acme's **upstream relay**
-     (acme DESIGN §4.2) against the operator-configured public CA
-     (`SENTIN8_ACME_UPSTREAM_DIRECTORY_URL`, HTTP-01 tokens served
-     through the proxy's :80 listener) - the LE-signed leaf verifies in
-     every consumer (workspace reqwest runs native roots; the suite JVM
-     trusts ISRG Root X1; the harness runs TLS-verification-off for the
-     rig stack) with the platform CA additionally trusted everywhere.
+2c. **Rig issuance mode (RIGMODE-3) - the rig selects the issuer, never
+   the domain.** `SENTIN8_DOMAIN` comes from the tree `.env` like every
+   other variable. This is deliberate: the domain scopes the CA
+   hierarchy, the enrolled hostnames, and every issued leaf, so running
+   against a different domain is a fleet RESET (wipe, re-mint, restart)
+   - never an override layered on a live configuration. `make
+   start-conformance` refuses to boot if the rig override file carries
+   `SENTIN8_DOMAIN`.
+   What the rig does select is the certificate issuer, because that is a
+   policy choice a test run legitimately changes without touching
+   identity:
+   - `internal` (`make conformance-acme-internal`) - the platform CA
+     signs everything and the upstream client is never constructed. The
+     fully offline rig: no internet, no public-CA quota.
+   - `upstream` (`make conformance-acme-upstream`, with
+     `CONFORMANCE_ACME_UPSTREAM_URL`) - hostnames ENROLLED as `external`
+     relay to that CA (acme DESIGN §4.1/§4.1b); the platform plane stays
+     on the platform CA. The LE-signed leaves verify in every consumer
+     (workspace reqwest runs native roots; the suite JVM trusts ISRG
+     Root X1; the harness runs TLS-verification-off for the rig stack)
+     with the platform CA additionally trusted everywhere.
    The selection rides ONE override block (`conformance/domain.env`,
-   exported AFTER the `.env` source line so it wins - the source
-   assigns unconditionally) that sets `SENTIN8_DOMAIN`,
-   `SENTIN8_ACME_LOCAL_DOMAINS`, and the upstream-relay vars; `make
-   start-conformance` reads the selection too (a mode change forces the
-   full fleet restart - leaf caches are hostname-scoped). Under
-   `platform`/`public` the suite's nginx ingress leaf gains the rig
-   domain in its SAN list, and the seed/harness/compose derive the
-   tenant hosts from the resolved `SENTIN8_DOMAIN` (the compose
-   `extra_hosts` entries carry the CURRENT suffix only - generated from
-   the family table, no per-suffix hardcode).
-   **Ingress reachability per mode:** `local` needs no inbound path and
-   `platform` needs none for the campaign (the browser, suite server,
-   CLI, and seed all run on the rig box - only a REMOTE human browser
-   would need the public route); `public` REQUIRES internet-level
-   inbound reachability on port 80 (and 443 for the TLS flows), because
-   the upstream CA's http-01 validator connects from outside. On a
-   WSL2 dev box the internet path ends at the Windows host - the VM
-   sits behind the Windows NAT, so the last hop is an operator-provided
-   `netsh portproxy` reconciled to the live VM IP (the group repo's
+   exported AFTER the `.env` source line so it wins - a source line
+   assigns unconditionally) carrying only the issuer vars: the
+   force-internal flag, the upstream directory, the contact, and the
+   proxy :80 port. A mode change forces a full fleet restart (leaf
+   caches are hostname-scoped and source-filtered). The seed, harness,
+   and compose derive the tenant hosts from `SENTIN8_DOMAIN` (the
+   compose `extra_hosts` entries carry the CURRENT suffix only -
+   generated from the family table, no per-suffix hardcode).
+   **Ingress reachability:** the `internal` mode needs no inbound path.
+   The `upstream` mode REQUIRES internet-level inbound reachability on
+   port 80 (and 443 for the TLS flows), because the upstream CA's
+   http-01 validator connects from outside. On a WSL2 dev box the
+   internet path ends at the Windows host - the VM sits behind the
+   Windows NAT, so the last hop is an operator-provided `netsh portproxy`
+   reconciled to the live VM IP (the group repo's
    `scripts/windows/wsl-portproxy.ps1` + the registered logon/refresh
    task; the rig runbook's "ingress reachability" section documents the
    path and the verification - an in-box hairpin probe is NOT a valid

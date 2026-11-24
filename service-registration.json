@@ -8,7 +8,8 @@
       "telemetry_property": {
         "slug": "auth",
         "name": "Sentin8:Auth Platform Telemetry"
-      }
+      },
+      "exposure": "external"
     }
   ]
 }
