@@ -91,6 +91,16 @@ async fn resolve_consent_flow(
 
 /// Resolve the vertical service URL from `sentin8_vertical_services`
 /// by `service_type`, using `sentin8::config::platform_domain`.
+///
+/// A platform URL NEVER carries a port (repo addressing rule). The
+/// hostname goes through the Proxy on 443 and the Proxy routes by SNI.
+///
+/// The previous implementation interpolated `SENTIN8_BASE_PORT` into the
+/// HOSTNAME - `https://{service_type}:{base_port}.ops.sys.{domain}` -
+/// producing `https://sentin8:8000.push.ops.sys....`: a host with a bogus
+/// `{port}.ops.sys...` subdomain and a literal port. It was unresolvable,
+/// and it ignored both the registry's own `subdomain` column and the
+/// captain-assigned port that `sys.vertical_services` already records.
 async fn resolve_vertical_service_url(pool: &sqlx::PgPool, service_type: &str) -> Option<String> {
     let row = sqlx::query(
         r#"SELECT service_type FROM vertical_services
@@ -101,17 +111,12 @@ async fn resolve_vertical_service_url(pool: &sqlx::PgPool, service_type: &str) -
     .await
     .ok()??;
 
-    let _service_type: String = row.get("service_type");
-    // Derive the URL from the service type via sentin8::config.
-    // The platform domain for a service like "openfin8-ca" is
-    // "https://openfin8-ca.ops.sys.{domain}".
-    let domain = std::env::var("SENTIN8_DOMAIN").unwrap_or_else(|_| "local.sentin8.dev".into());
-    Some(format!(
-        "https://{}:{}.ops.sys.{}",
-        service_type,
-        std::env::var("SENTIN8_BASE_PORT").unwrap_or_default(),
-        domain
-    ))
+    let service_type: String = row.get("service_type");
+    // Single source of truth for service -> hostname: the registry's
+    // `subdomain` column, resolved by `sentin8::config`. Portless by
+    // construction (`https://{subdomain}.ops.sys.{domain}`).
+    let config = sentin8::config::Sentin8Config::from_env();
+    Some(config.platform_service_url(pool, &service_type).await)
 }
 
 /// Validate the session for consent-proxy requests.
