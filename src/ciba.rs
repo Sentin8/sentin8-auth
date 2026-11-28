@@ -851,6 +851,43 @@ pub async fn ciba_assisted_complete(
         }));
     }
 
+    // ── Bind the approver to the SUBJECT of the request ──────────────────
+    //
+    // OIDC CIBA §7.1: the authentication device must authenticate the END USER
+    // the request was issued for, and the OP must not let a different user
+    // approve it. `user_identifier` is the login hint captured at
+    // `bc-authorize` and is the ONLY record of who the request is FOR.
+    //
+    // Without this check the handler wrote `user_id = session.user_id` and
+    // nothing more, so ANY authenticated customer who obtained an
+    // `auth_req_id` could approve it - including one addressed to someone
+    // else. The binding message is displayed but proves nothing on its own.
+    //
+    // Fail closed: a request with no recorded identifier cannot be verified,
+    // so it is refused rather than approved on trust.
+    let intended: Option<&str> = data["user_identifier"].as_str();
+    let Some(intended) = intended.filter(|s| !s.is_empty()) else {
+        tracing::warn!(
+            auth_req_id = %auth_req_id,
+            "ciba: assisted complete REJECTED - request carries no user_identifier to bind against"
+        );
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "this request has no bound subject and cannot be approved".into(),
+        ));
+    };
+    if !identifier_matches_session(&state.pool, intended, session.user_id, session.env_id).await {
+        tracing::warn!(
+            auth_req_id = %auth_req_id,
+            approver = %session.user_id,
+            "ciba: assisted complete REJECTED - approver is not the request's subject"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            "this request belongs to a different user".into(),
+        ));
+    }
+
     // Bind the customer's identity and mark approved.
     // Resolve org_id from the session's env (the Session struct no longer
     // carries org_id; sentin8_sys_environments does).
@@ -943,6 +980,39 @@ pub async fn ciba_approve(
 
     let mut data: serde_json::Value = serde_json::from_str(&data)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    // ── Bind the approver to the SUBJECT of the request ──────────────────
+    //
+    // CIBA §7.1: the authentication device authenticates the END USER the
+    // request names, and a different user must not be able to approve it.
+    // This handler ignored that: it wrote `user_id = session.user_id` and
+    // nothing else, so any authenticated customer holding an `auth_req_id`
+    // could approve a request addressed to someone else.
+    //
+    // Same rule as `ciba_assisted_complete`; fail closed when the request
+    // carries no bound subject.
+    let intended: Option<&str> = data["user_identifier"].as_str();
+    let Some(intended) = intended.filter(|s| !s.is_empty()) else {
+        tracing::warn!(
+            auth_req_id = %req.auth_req_id,
+            "ciba: approve REJECTED - request carries no user_identifier to bind against"
+        );
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "this request has no bound subject and cannot be approved".into(),
+        ));
+    };
+    if !identifier_matches_session(&state.pool, intended, approving_user_id, session.env_id).await {
+        tracing::warn!(
+            auth_req_id = %req.auth_req_id,
+            approver = %approving_user_id,
+            "ciba: approve REJECTED - approver is not the request's subject"
+        );
+        return Err((
+            StatusCode::FORBIDDEN,
+            "this request belongs to a different user".into(),
+        ));
+    }
 
     if let Some(obj) = data.as_object_mut() {
         let status = if req.approved { "approved" } else { "denied" };
@@ -1114,6 +1184,91 @@ struct UserLookup {
     id: uuid::Uuid,
     env_id: uuid::Uuid,
     email: Option<String>,
+}
+
+/// Does the approving session belong to the user the CIBA request was FOR?
+///
+/// CIBA §7.1 requires the authentication device to authenticate the END USER
+/// the request names, and forbids a different user from approving it. The
+/// request stores its subject as `user_identifier` - whatever was supplied as
+/// `login_hint` / `login_hint_token` / `id_token_hint` / `sub` at
+/// `bc-authorize` - which is an OPAQUE string: in practice a UUID `sub`, an
+/// email, or an external id.
+///
+/// So this compares against all three of the session user's identifiers rather
+/// than assuming one shape. It reads the user row under the SYSTEM tenant
+/// context: `auth.users` is FORCE RLS, and the row must be visible even when
+/// the session's env context has not been set on this connection (the same
+/// reason `lookup_user_by_identifier` does it).
+///
+/// Fails closed: any lookup failure answers `false`, which the caller turns
+/// into a 403. An unverifiable approval is never an approval.
+async fn identifier_matches_session(
+    pool: &sqlx::PgPool,
+    intended: &str,
+    session_user_id: Uuid,
+    session_env_id: Uuid,
+) -> bool {
+    use sqlx::Row;
+
+    // Cheap path first: the hint IS the subject UUID (the normal case for a
+    // native/SPA client that passes `sub`).
+    if let Ok(uid) = Uuid::parse_str(intended) {
+        if uid == session_user_id {
+            return true;
+        }
+    }
+
+    let mut tx = match pool.begin().await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!(error = %e, "ciba: user-binding lookup could not open a tx");
+            return false;
+        }
+    };
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1, '', '', '', false, false)")
+        .bind(crate::config::SYSTEM_ENV_ID)
+        .execute(&mut *tx)
+        .await;
+
+    let row = sqlx::query(
+        r#"SELECT id, env_id, email, external_id
+             FROM users
+            WHERE id = $1"#,
+    )
+    .bind(session_user_id)
+    .fetch_optional(&mut *tx)
+    .await;
+
+    let _ = tx.commit().await;
+
+    let Ok(Some(row)) = row else {
+        tracing::warn!(
+            user_id = %session_user_id,
+            "ciba: user-binding lookup found no user row - refusing the approval"
+        );
+        return false;
+    };
+
+    // The session's own env is authoritative for the approval's tenant; a
+    // mismatch means the session is not operating in the request's tenant.
+    let row_env: Uuid = row.get("env_id");
+    if row_env != session_env_id {
+        return false;
+    }
+
+    let intended_lc = intended.trim().to_ascii_lowercase();
+    if let Some(email) = row.get::<Option<String>, _>("email") {
+        if email.to_ascii_lowercase() == intended_lc {
+            return true;
+        }
+    }
+    if let Some(ext) = row.get::<Option<String>, _>("external_id") {
+        if ext.to_ascii_lowercase() == intended_lc {
+            return true;
+        }
+    }
+    false
 }
 
 /// Look up an sentin8_auth_users row by email, sub (UUID string), or external_id.
