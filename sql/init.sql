@@ -514,17 +514,6 @@ CREATE TABLE IF NOT EXISTS auth.oauth_clients (
     -- never self-exempt. Proofs presented by exempt clients are still
     -- verified (opt-in sender-constraining).
     dpop_exempt BOOLEAN NOT NULL DEFAULT false,
-    -- Explicit PAR exemption (PGAUTH-2). The FAPI postures mandate a
-    -- pushed authorization request (`security_profiles.require_par`), and
-    -- a plain OIDC relying party whose stack has no pushed-request client
-    -- can never satisfy that - pgAdmin's bundled authlib carries no PAR
-    -- helper at all. The flag waives the PAR-mandatory reject for ONE
-    -- registered client, following the same REGISTRATION-SCOPED pattern
-    -- as `dpop_exempt` and `sender_constrain`: it is NOT settable through
-    -- DCR (a third-party client must never self-exempt), the seed writes
-    -- it, and PKCE stays REQUIRED - the exemption names PAR alone, so a
-    -- future posture flag is not silently inherited.
-    par_exempt BOOLEAN NOT NULL DEFAULT false,
     -- DPoP sender-binding flag (SEC-2.2.5 / design 9a.22 DPoPRS-2). When
     -- true, the client's registered sender-constraint posture is DPoP:
     -- the token exchange MUST present a live DPoP proof even when a

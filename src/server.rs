@@ -615,10 +615,6 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::provision::provision_user_role),
         )
         .route(
-            "/v1/admin/provision/oauth_client_exempt",
-            post(crate::provision::provision_client_exempt),
-        )
-        .route(
             "/v1/admin/invitations",
             get(admin::list_invitations).post(admin::create_invitation),
         )

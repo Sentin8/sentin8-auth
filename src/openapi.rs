@@ -213,9 +213,6 @@ paths(
         crate::provision::provision_group_role,
         crate::provision::provision_group_member,
         crate::provision::provision_user_role,
-        // PGAUTH-2: the privileged write path for the registration-scoped
-        // PAR/DPoP posture exemptions (never settable through DCR).
-        crate::provision::provision_client_exempt,
  // ── Audit ──────────────────────────────────────────────────────
         crate::admin::list_audit_events,
  // ── Actor Tokens ───────────────────────────────────────────────
