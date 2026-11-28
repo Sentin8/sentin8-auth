@@ -374,6 +374,7 @@ mod tests {
             attested_jkt: None,
             dpop_jkt: None,
             dpop_exempt: false,
+            par_exempt: false,
             dpop_bound: false,
             // OC-38: the default per-client posture (no constraint).
             sender_constrain: "any".to_string(),

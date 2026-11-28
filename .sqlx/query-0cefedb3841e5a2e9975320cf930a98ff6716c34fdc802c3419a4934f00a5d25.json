@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT consent_required, redirect_uris, authorization_details_types\n             FROM oauth_clients WHERE client_id = $1",
+  "query": "SELECT consent_required, redirect_uris, authorization_details_types,\n                  par_exempt\n             FROM oauth_clients WHERE client_id = $1",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,11 @@
         "ordinal": 2,
         "name": "authorization_details_types",
         "type_info": "TextArray"
+      },
+      {
+        "ordinal": 3,
+        "name": "par_exempt",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -27,8 +32,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "022fcb13409370c4bab7c45360c1a3f98fa0d355d88c074c8becb325a21bd536"
+  "hash": "0cefedb3841e5a2e9975320cf930a98ff6716c34fdc802c3419a4934f00a5d25"
 }

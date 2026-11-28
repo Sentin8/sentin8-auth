@@ -1505,11 +1505,56 @@ clients - the human flow stays on the Flutter UI.
 
 The signing algorithm is a profile decision, not a deployment constant:
 `signing_alg` on the resolved security profile selects ML-DSA-65 (PQ
-`exclusive`) or RS256 (`classical`); the JWKS endpoint publishes the
-env-FAMILY filtered key set (ML-DSA tenants see ML-DSA keys, classical
-tenants see RSA). Discovery advertises the ACTIVE family's
+`exclusive`/`hybrid`) or RS256 (`classical`); the JWKS endpoint publishes
+the env-FAMILY filtered key set (ML-DSA tenants see ML-DSA keys,
+classical tenants see RSA). Discovery advertises the ACTIVE family's
 `id_token_signing_alg_values_supported` (§9a.4 honesty). ES256 remains
 verification-only (wallet proofs, third-party assertions).
+
+#### 9a.9a The family is DERIVED, never a stored literal (AUTHSEED-1)
+
+`signing_alg` answers one question: which family signs this env's
+tokens? Two answers can exist and they must never disagree:
+
+- the **mode** - `SENTIN8_TLS_PQ_MODE` (process-level, physical: it is
+  the TLS transport posture), resolved to `MLDSA65` when PQ, `RS256`
+  when `classical`;
+- the **profile row** - the platform → org → env override that lets one
+  tenant ride a different family from the fleet.
+
+The stored column therefore carries the OVERRIDE ONLY. The empty string
+means "no override - use the mode", and every consumer resolves it
+through one helper. Two defects made that contract untrue:
+
+1. `signing_key_for("")` resolved to the `MLDSA65` arm, so an
+   empty-family sign minted PQ while discovery advertised the derived
+   family. A verifier reading `id_token_signing_alg_values_supported`
+   then held a token whose `kid` (and `alg` header) belonged to the
+   other family.
+2. The seed pinned `'MLDSA65'` as a literal on the platform row, so on a
+   `classical` fleet the row contradicted the mode: discovery and the
+   published JWKS advertised ML-DSA while every standard OIDC relying
+   party (authlib, Go, Java - any JOSE stack without ML-DSA) failed
+   `id_token` verification.
+
+The target state:
+
+- the column DEFAULT is `''` and the CHECK admits it - a row with no
+  tenant intent stores no tenant intent;
+- the seed writes `''` on the platform row (plus the posture flags FAPI
+  2.0 requires), so a fleet follows its own mode;
+- `jwks::resolve_signing_family(stored)` is the SINGLE resolution point:
+  a non-empty stored family wins, `''` falls back to
+  `active_signing_alg()`. `sign_value_alg` and every JWKS filter call it,
+  so an empty family can never be read as a PQ request;
+- an operator or the conformance rig pins `'RS256'` explicitly when a
+  suite tenant genuinely needs it - an explicit override is still a
+  first-class, per-env decision.
+
+Consequence for the seeded fleet: `classical` dev trees publish RSA keys
+and advertise `RS256` automatically, so a plain OIDC relying party can
+verify the id_token without a per-tenant configuration step.
+
 
 ### 9a.11 Warning-zero posture (suite WARNING classes → root fixes)
 

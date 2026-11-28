@@ -7,7 +7,7 @@
       "name": "MIT OR Apache-2.0",
       "identifier": "MIT OR Apache-2.0"
     },
-    "version": "0.1.0"
+    "version": "1.0.0"
   },
   "paths": {
     "/.well-known/jwks.json": {
@@ -329,6 +329,29 @@
           },
           "401": {
             "description": "invalid_client - no client certificate presented / thumbprint not registered"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/attestation-challenge": {
+      "post": {
+        "tags": [
+          "oauth"
+        ],
+        "summary": "`POST /oauth/attestation-challenge` - the HAIP bootstrap surface\n(`OAuth2-ATCA07-8`; the draft's challenge endpoint, §6.3 - the\nrequest method is POST, the response member is\n`attestation_challenge`, and `Cache-Control: no-store` is a MUST).\nServed even to an absent/invalid attestation (the endpoint is a\nnonce fountain; the enforcement is the PoP re-check at the token\nfamily).",
+        "operationId": "attestation_challenge_endpoint",
+        "responses": {
+          "200": {
+            "description": "The fresh attestation challenge",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Challenge store unavailable"
           }
         },
         "security": []
@@ -689,6 +712,50 @@
         "security": []
       }
     },
+    "/oauth/check-session": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`GET /oauth/check-session` - the session-state verifier behind the\n`check_session_iframe` (design §9a.26): recomputes the OP hash over\n`(client_id, session_state-as-presented)` against EVERY active\nsession's own hash for the client (an RP may present any one of its\nsessions' states; a mismatch = changed). Answers the protocol's\nthree-word vocabulary in plain text (the iframe shim proxies it).",
+        "operationId": "check_session_status",
+        "parameters": [
+          {
+            "name": "session_state",
+            "in": "query",
+            "description": "The OP session state as presented",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "changed|unchanged plain-text verdict"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/check-session/iframe": {
+      "get": {
+        "tags": [
+          "oauth"
+        ],
+        "summary": "`GET /oauth/check-session/iframe` - the OIDC Session Management\npostMessage shim page (design §9a.26) - discovery's\n`check_session_iframe` target.",
+        "operationId": "check_session_iframe",
+        "responses": {
+          "200": {
+            "description": "The OP iframe page: posts the session-state triple back to the RP's frame (OIDC Session Management 3.2.2 - the postMessage shim)",
+            "content": {
+              "text/html": {}
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/oauth/credential": {
       "post": {
         "tags": [
@@ -753,6 +820,28 @@
         "security": []
       }
     },
+    "/oauth/credential-offer/document": {
+      "get": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "The OID4VCI BY-REFERENCE offer DOCUMENT (auth DESIGN §9a.20 - the\nBY_REFERENCE offer document service): the suite's issuer-plan\nby-reference flow (`VCIFetchCredentialOfferFromCredentialOfferUri`)\nfetches `credential_offer_uri` SERVER-SIDE and parses the response\nbody as the Credential Offer JSON itself - the BY-VALUE landing (a\nbrowser redirect page) cannot serve that fetch (it demands the\n`credential_offer` query param and would answer 400 to the suite's\nplain GET). This endpoint returns the standalone offer document\n(OID4VCI-1FINAL §4.1: the offer is a JSON resource deliverable\ninline or by URI): a fresh `issuer_state`, the request-host-resolved\ncredential issuer, and the plan's configuration id. Stateless - the\nstate is consumed at the authorize step the suite drives after\nvalidating the offer, exactly like the landing's flow.",
+        "description": "# Errors\n`400` when the harness-bound `client_id`/`redirect_uri` params are\nmissing (the same binding contract as the landing).",
+        "operationId": "credentialOfferDocument",
+        "responses": {
+          "200": {
+            "description": "The Credential Offer JSON (credential_issuer + configuration ids + authorization_code grant)",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "400": {
+            "description": "Missing harness-bound client_id/redirect_uri params"
+          }
+        },
+        "security": []
+      }
+    },
     "/oauth/credentials": {
       "post": {
         "tags": [
@@ -786,6 +875,28 @@
           },
           "401": {
             "description": "Session required"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/credentials/issuance-crl": {
+      "get": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`GET /oauth/credentials/issuance-crl` - the env's ISSUANCE CA's\ncertificate revocation list (§9a.19x certificate-profile pass).",
+        "description": "The mdoc DS certificate (the profile's issuance leaf) names this URL\nas its CRL Distribution Point; the suite's `FetchMdocDsCertificateCrl`\nfetches it with `Accept: application/pkix-crl` and validates the ISO\n18013-5 CRL shape (issuer DN = the DS certificate's issuer, AKI match,\nsignature against the IACA key, v2 form, nextUpdate within 90 days).\nThe CRL is minted by the SEED (the holder of the issuance CA's key -\nthe 7-day validity covers the campaign window) and rides the env\nsecurity profile's `issuance_crl_der_b64`; this endpoint serves those\nbytes verbatim. An env without a profile CRL answers 404.",
+        "operationId": "issuance_crl",
+        "responses": {
+          "200": {
+            "description": "The issuance CA's CRL (DER)",
+            "content": {
+              "application/pkix-crl": {}
+            }
+          },
+          "404": {
+            "description": "The env profile carries no issuance CRL"
           }
         },
         "security": []
@@ -987,6 +1098,32 @@
           },
           "401": {
             "description": "Client authentication failed"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/form-post/{ref_id}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The form_post continuation GET (`GET /oauth/form-post/{ref}`,\ndesign §9a.25): consume ONE stored payload and serve the HTML\nauto-submit form. A consumed/missing ref answers a terminal error\npage (the browser already missed its one shot - a redirect would\nloop).",
+        "operationId": "form_post_page",
+        "parameters": [
+          {
+            "name": "ref_id",
+            "in": "path",
+            "description": "The one-time form-post payload reference",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The HTML auto-submitting form (or the terminal error page)"
           }
         },
         "security": []
@@ -1971,18 +2108,64 @@
         "security": []
       }
     },
-    "/oauth/vp/response": {
-      "post": {
+    "/oauth/vci/vct/{slug}": {
+      "get": {
         "tags": [
           "wallet"
         ],
-        "summary": "`POST /oauth/vp/response` - the wallet's `direct_post` callback.\nHandle vp response.",
-        "operationId": "vp_response",
+        "summary": "`GET /oauth/vci/vct/{slug}` - serve the Type Metadata document\n(§9a.30.2, A2). `200 application/json` for the PID family slugs\n(the sd-jwt catalog), `404` otherwise. The document is DETERMINISTIC\n(one JSON serialization) so the credential's `vct#integrity`\n`sha256-<base64>` pin (§7) verifies against the fetched bytes.",
+        "operationId": "sd_jwt_vc_type_metadata",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "The type slug (e.g. eudi-pid-1)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SD-JWT VC Type Metadata document",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown type slug"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/vp/request/{request_id}": {
+      "get": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`GET /oauth/vp/request/{request_id}` - the wallet's request_uri\nfetch (design §9a.27): serve the SIGNED request object (the same\nJWT the authorize-create minted). A POST with `request_uri_method=post`\ncarries `wallet_nonce` - the request object must echo it; the served\nobject is re-signed with the wallet nonce stamped. Single-use both\nways (the response consumes the same pending payload).",
+        "operationId": "vp_request_object",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "description": "The pending verifier request's identifier (the request_uri's final path segment)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
+          "description": "A POST body carries the `wallet_nonce` form parameter (OID4VP-1final 5.10 - the request object echoes it)",
           "content": {
-            "application/json": {
+            "text/plain": {
               "schema": {
-                "$ref": "#/components/schemas/VpResponseRequest"
+                "type": "string"
               }
             }
           },
@@ -1990,12 +2173,61 @@
         },
         "responses": {
           "200": {
-            "description": "Presentation accepted (single-use pending request resolved)",
+            "description": "The signed request object (typ oauth-authz-req+jwt; x5c chain, dcql_query, nonce, response_uri, client_metadata)",
+            "content": {
+              "application/oauth-authz-req+jwt": {}
+            }
+          },
+          "404": {
+            "description": "Unknown or expired request id"
+          }
+        },
+        "security": []
+      },
+      "post": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`POST /oauth/vp/request/{request_id}` alias of the GET surface - the\ndirect_post request mode the OID4VP spec also allows; the router serves\nboth methods through the same handler (`vp_request_object`). This\nspec-only twin documents the POST verb for the OpenAPI drift guard.",
+        "operationId": "vp_request_object_post_spec",
+        "requestBody": {
+          "description": "The `wallet_nonce` form parameter (OID4VP-1final 5.10)",
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The signed request object",
+            "content": {
+              "application/oauth-authz-req+jwt": {}
+            }
+          },
+          "404": {
+            "description": "Unknown or expired request id"
+          }
+        },
+        "security": []
+      }
+    },
+    "/oauth/vp/response": {
+      "post": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`POST /oauth/vp/response` - the OID4VP direct_post(.jwt) response\nendpoint (design §9a.27): the wallet delivers the vp_token (form or\nJWE envelope) to the request's response_uri; the verification\nsucceeds with the §8.2 `{\"redirect_uri\"}` body.",
+        "operationId": "vp_response",
+        "responses": {
+          "200": {
+            "description": "Presentation verified (OID4VP 8.2 body)",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VpResponse"
-                }
+                "schema": {}
               }
             }
           },
@@ -3079,7 +3311,7 @@
             }
           },
           "400": {
-            "description": "strategy must be 'oidc' or 'saml'"
+            "description": "strategy must be 'oidc', 'saml' or 'eudi_wallet'"
           },
           "409": {
             "description": "connection name already exists"
@@ -7081,6 +7313,39 @@
         ]
       }
     },
+    "/v1/auth/client/display": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`GET /v1/auth/client/display?client_id=...` - the DCR client display\nmetadata (RFC 7591 §2.1: `logo_uri`/`policy_uri`/`tos_uri` are\n\"SHOULD be displayed to the End-User\"; the hosted sign-in UI renders\nthe REQUESTING client's identity - the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).\nAnonymous + tenant-resolved (the sign-in page is pre-session); an\nunknown/omitted client_id answers the empty shape (the UI renders\nnothing client-specific).",
+        "operationId": "client_display",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "The OAuth client id from the authorize request",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The client's DCR display fields (absent members = not registered)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientDisplayResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/consent/accounts": {
       "get": {
         "tags": [
@@ -7331,6 +7596,78 @@
         "security": []
       }
     },
+    "/v1/auth/verifier/request": {
+      "post": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`GET /oauth/authorize?prompt=wallet` - build the OID4VP authorization\nrequest as a signed request object + `openid4vp://` deep link.\nHandle wallet authorize.",
+        "operationId": "wallet_authorize",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "path",
+            "description": "The OAuth client starting the sign-in (bound into the issued code).\nclient identifier.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "path",
+            "description": "The redirect URI.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "nonce",
+            "in": "path",
+            "description": "OIDC nonce for the downstream ID token (optional at wallet sign-in).\nThe nonce.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "path",
+            "description": "The DCQL credential-format pin (DESIGN §9a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OID4VP authorization request (signed request object + openid4vp:// deep link)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No wallet connection configured for this env"
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/wallet/metadata": {
       "get": {
         "tags": [
@@ -7492,6 +7829,39 @@
           },
           "409": {
             "description": "Already completed (status returned, no re-bind)"
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/crl/{kid}": {
+      "get": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`GET /v1/crl/{kid}` - the given persisted signing key's self-issued\ncertificate's revocation list (§9a.19x certificate-profile pass, the\nplain posture).",
+        "description": "The plain-posture mdoc DS certificate is the key's self-issued\ncertificate whose issuer IS the leaf itself - the ISO CRL profile\nrequires the CRL's issuer to equal that DN and the signature to\nverify against the same key, so auth mints the CRL per request from\nthe key's own material (7-day nextUpdate, AKI + CRL Number, no\nentries). Unknown `kid` or a key without a certificate answers 404.",
+        "operationId": "key_crl",
+        "parameters": [
+          {
+            "name": "kid",
+            "in": "path",
+            "description": "The signing key id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key's self-issuer CRL (DER)",
+            "content": {
+              "application/pkix-crl": {}
+            }
+          },
+          "404": {
+            "description": "Unknown kid or no certificate"
           }
         },
         "security": []
@@ -8525,6 +8895,32 @@
           },
           "502": {
             "description": "IdP returned an error or token exchange failed"
+          }
+        },
+        "security": []
+      }
+    },
+    "/wallet-verifier/done": {
+      "get": {
+        "tags": [
+          "wallet"
+        ],
+        "summary": "`GET /wallet-verifier/done` - the OP-hosted verifier SUCCESS page\n(DESIGN 9a.27): a server-rendered document displaying the verified\ncredential's contents (issuer, vct, the disclosed claims) for the\nsingle-use `verification` token the vp_response handler minted.\nThe OIDF suite's ExpectVerifierSuccessfulVerificationPage requires\na screenshot of exactly this surface. An unknown/expired token\nrenders the terminal \"not found\" state - never a sign-in form\n(the landing is a verifier surface, not the auth SPA).",
+        "operationId": "wallet_verifier_done",
+        "parameters": [
+          {
+            "name": "verification",
+            "in": "query",
+            "description": "The single-use verification token from the vp_response redirect",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The verifier success page (HTML) - the verified credential contents"
           }
         },
         "security": []
@@ -9725,6 +10121,13 @@
         "type": "object",
         "description": "CIBA authorization request (POST /oauth/bc-authorize).\nRequest body for CIBA.",
         "properties": {
+          "acr_values": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CIBA §7.1 - space-delimited requested acr values; the FIRST entry\nechoes back as the ID token's `acr` claim (FAPI-CIBA 5.2.2-8)."
+          },
           "act_email": {
             "type": [
               "string",
@@ -9910,6 +10313,47 @@
           }
         }
       },
+      "ClientDisplayResponse": {
+        "type": "object",
+        "description": "The DCR client display metadata (`GET /v1/auth/client/display`) -\nthe OIDC Dynamic Client Registration display fields (RFC 7591\n§2.1: `logo_uri`/`policy_uri`/`tos_uri` are \"SHOULD be displayed to\nthe End-User\" by the OP) the hosted sign-in UI renders so the\nend-user sees the REQUESTING client's identity (the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).",
+        "properties": {
+          "client_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's registered display name."
+          },
+          "client_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL of the client's home page (`client_uri`)."
+          },
+          "logo_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL of the client's logo image (RFC 7591 §2.1 `logo_uri`)."
+          },
+          "policy_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL of the client's policy document (RFC 7591 §2.1 `policy_uri`)."
+          },
+          "tos_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL of the client's terms-of-service document (RFC 7591 §2.1\n`tos_uri`)."
+          }
+        }
+      },
       "ClientResult": {
         "type": "object",
         "description": "The clientresult type.",
@@ -9993,6 +10437,9 @@
               "null"
             ],
             "description": "client identifier."
+          },
+          "config": {
+            "description": "The strategy-scoped config (the eudi_wallet strategy's trusted\nissuers - auth DESIGN 9a.27). Empty for the oidc/saml strategies."
           },
           "created_at": {
             "type": "string",
@@ -10385,6 +10832,9 @@
               "null"
             ],
             "description": "The client secret."
+          },
+          "config": {
+            "description": "The strategy-scoped config (the eudi_wallet strategy's trusted\nissuers + verifier display metadata - auth DESIGN 9a.27). Absent\nfor the oidc/saml strategies (their typed columns carry all).\nThe connection config."
           },
           "discovery_url": {
             "type": [
@@ -11288,6 +11738,8 @@
           "revocation_endpoint",
           "introspection_endpoint",
           "end_session_endpoint",
+          "challenge_endpoint",
+          "acr_values_supported",
           "response_types_supported",
           "response_modes_supported",
           "grant_types_supported",
@@ -11306,10 +11758,19 @@
           "claims_supported",
           "backchannel_logout_supported",
           "backchannel_logout_session_supported",
+          "frontchannel_logout_supported",
+          "frontchannel_logout_session_supported",
           "revocation_endpoint_auth_methods_supported",
           "introspection_endpoint_auth_methods_supported"
         ],
         "properties": {
+          "acr_values_supported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The acr values supported (\\u00a79a.30.6, A6): the value family the\nid_token's `acr` claim actually carries - the achieved\nauthentication context (\\u00a79a.11). Advertised unconditionally:\nthe emitted claim value must be discoverable."
+          },
           "authorization_details_types_supported": {
             "type": [
               "array",
@@ -11363,6 +11824,17 @@
             },
             "description": "CIBA token delivery modes the AS serves (poll + ping, DESIGN\n§9a.4). Present when CIBA is enabled.\nThe backchannel token delivery modes supported."
           },
+          "challenge_endpoint": {
+            "type": "string",
+            "description": "The client-attestation challenge endpoint (§9a.30.1, A1 -\n`challenge_endpoint`, the HAIP bootstrap)."
+          },
+          "check_session_iframe": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The OIDC Session Management iframe (check_session_iframe)."
+          },
           "claims_parameter_supported": {
             "type": "boolean",
             "description": "OIDC Core §5.5 `claims` request parameter support (eKYC-IDA\nsurface, DESIGN §9a.3).\nThe claims parameter supported."
@@ -11411,6 +11883,14 @@
           "end_session_endpoint": {
             "type": "string",
             "description": "The end session endpoint."
+          },
+          "frontchannel_logout_session_supported": {
+            "type": "boolean",
+            "description": "Whether the front-channel logout iframe calls carry `sid`\n(the same session-identifier plane as back-channel).\nThe frontchannel logout session supported."
+          },
+          "frontchannel_logout_supported": {
+            "type": "boolean",
+            "description": "OIDC Front-Channel Logout 1.0 §4 advertisement (DESIGN §9a.28):\nthe OP embeds per-client logout iframes on its logout-done\npage, carrying `iss` (+ `sid` when the client demands it).\nThe frontchannel logout supported."
           },
           "grant_management_endpoint": {
             "type": [
@@ -13926,6 +14406,20 @@
             ],
             "description": "The client's ping-mode notification callback. Absent = the\nclient uses poll delivery only.\nThe backchannel client notification endpoint."
           },
+          "backchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2.2): the RP's demand that the Logout\nToken carry `sid`; stored + echoed like the URI (design §9a.26)."
+          },
+          "backchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2): the client endpoint the OP POSTs\nthe `logout_token` JWT to on session destruction; stored +\nechoed by registration + the RFC 7592 client-config endpoint\n(design §9a.26)."
+          },
           "client_name": {
             "type": [
               "string",
@@ -13951,6 +14445,24 @@
             },
             "description": "The contacts."
           },
+          "dpop_bound": {
+            "type": "boolean",
+            "description": "When true, the client's tokens are DPoP-constrained even when a\nclient certificate authenticates the request (the FAPI2\nmtls/dpop cross cell). A sentin8 extension member: RFC 7591\nhas no equivalent; the conformance rig's cross-cell client\ndeclares it.\nThe dpop bound flag."
+          },
+          "frontchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2.2): the RP's demand that the\niframe call carry `sid` (design §9a.28)."
+          },
+          "frontchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2, design §9a.28): the client's\nlogout-iframe URL - the OP embeds one iframe per registered\nclient on its logout-done page, carrying `iss` (+ `sid` when\ndemanded). https REQUIRED, no query components (FCL §2 -\na URI with a query string rejects `400 invalid_client_metadata`)."
+          },
           "grant_types": {
             "type": "array",
             "items": {
@@ -13964,6 +14476,13 @@
               "null"
             ],
             "description": "RFC 7591 - the registered ID-token signing preference the mint\nhonors (none = the unsigned-ID-token OIDC form; the plan's\noidcc-idtoken-unsigned module drives it)."
+          },
+          "initiate_login_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC 3rd-Party-Initiated Login (OAuth-R): the URI a third party\nuses to initiate a login at the client. Stored + echoed via\nregistration + the RFC 7592 client-config endpoint; a non-https\nvalue rejects `400 invalid_client_metadata` (design §9a.26)."
           },
           "jwks": {
             "description": "The JWKS."
@@ -14030,6 +14549,10 @@
               "null"
             ],
             "description": "SHA-256 thumbprint for `self_signed_tls_client_auth` method.\nThe self signed tls client auth thumbprint."
+          },
+          "sender_constrain": {
+            "type": "string",
+            "description": "The first-class per-client sender-constraint posture:\n`dpop` (tokens DPoP-bound), `mtls` (tokens cert-bound), `any`\n(whatever the request carries, the historical behavior).\nDrives the request-level gate in `oauth.rs` without any env\nflag - the FAPI2-SP §5.3.2.1-6 per-deployment constraint.\nThe sender constrain posture."
           },
           "software_id": {
             "type": [
@@ -14103,6 +14626,20 @@
             "type": "string",
             "description": "The application type."
           },
+          "backchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2.2) - the session-required flag, echoed."
+          },
+          "backchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2) - echoed per OIDCBCL-2.2."
+          },
           "client_id": {
             "type": "string",
             "description": "client identifier."
@@ -14152,12 +14689,33 @@
             },
             "description": "The contacts."
           },
+          "frontchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2.2) - the session-required flag,\nechoed (design §9a.28)."
+          },
+          "frontchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2) - echoed per FCL-2 (design §9a.28)."
+          },
           "grant_types": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "The grant types."
+          },
+          "initiate_login_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC 3rd-Party-Initiated Login (OAuth-R) - the client's\nlogin-initiation URI (echoed per OIDCR-3.2)."
           },
           "logo_uri": {
             "type": [
@@ -15547,6 +16105,7 @@
           "require_mtls",
           "require_jarm",
           "require_dpop",
+          "require_pkce",
           "require_http_signatures",
           "require_jwt_introspection",
           "require_iss",
@@ -15611,6 +16170,10 @@
           "require_par": {
             "type": "boolean",
             "description": "The require par."
+          },
+          "require_pkce": {
+            "type": "boolean",
+            "description": "PKCE mandate (OC-38, FAPI1-ADV Part 2 5.2.2-18): rides the PAR\ntransport in FAPI1, unconditional in FAPI2.\nThe require pkce."
           },
           "scope": {
             "type": "string",
@@ -16201,6 +16764,12 @@
             "type": "string",
             "description": "The access token."
           },
+          "authorization_details": {
+            "description": "§9a.30.3 (A3, RFC 9396 §7): the authorize request's validated\n`authorization_details`, echoed verbatim from the code record\n- omitted when the request carried none (the plain OIDC\nfamilies see no change)."
+          },
+          "credential_identifiers": {
+            "description": "§9a.30.3 (A3, OID4VCI-1FINAL-6.2): the per-credential\nidentifiers derived from the details - one entry per\n`openid_credential` detail, STABLE across token responses (both\nderive from the same code record)."
+          },
           "expires_in": {
             "type": "integer",
             "format": "int64",
@@ -16340,6 +16909,20 @@
         "type": "object",
         "description": "Update request (RFC 7592 ) - same shape as RegisterRequest but all\nfields are optional since the client may only update a subset.\nRequest body for update.",
         "properties": {
+          "backchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2.2) - the session-required flag\n(update form - COALESCE onto the existing value per RFC 7592)."
+          },
+          "backchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Back-Channel Logout (§2) (update form - COALESCE onto the\nexisting value per RFC 7592)."
+          },
           "client_name": {
             "type": [
               "string",
@@ -16371,6 +16954,20 @@
             },
             "description": "The contacts."
           },
+          "frontchannel_logout_session_required": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2.2) - the session-required flag\n(update form - COALESCE; design §9a.28)."
+          },
+          "frontchannel_logout_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC Front-Channel Logout (§2) (update form - COALESCE onto the\nexisting value per RFC 7592; design §9a.28)."
+          },
           "grant_types": {
             "type": [
               "array",
@@ -16380,6 +16977,13 @@
               "type": "string"
             },
             "description": "The grant types."
+          },
+          "initiate_login_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OIDC 3rd-Party-Initiated Login (OAuth-R) (update form -\nCOALESCE onto the existing value per RFC 7592)."
           },
           "jwks": {
             "description": "The JWKS."
@@ -16535,6 +17139,13 @@
             ],
             "description": "The issuer issuance CA chain (PEM) for the HAIP x5c; empty = plain form."
           },
+          "issuance_crl_der_b64": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mdoc DS certificate's CRL (§9a.19x): the env's ISSUANCE CA's\nv2 CRL (standard base64 DER, minted by the seed - the CA key\nholder); served at `GET /oauth/credentials/issuance-crl`."
+          },
           "issuance_leaf_pem": {
             "type": [
               "string",
@@ -16620,6 +17231,13 @@
               "null"
             ],
             "description": "The require par."
+          },
+          "require_pkce": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "PKCE mandate (OC-38): FAPI1 rides PAR only (Part 2 §5.2.2-18),\nFAPI2 mandates it - the REAL column, no longer require_par's mirror.\nThe require pkce."
           },
           "scope": {
             "type": "string",
@@ -17022,77 +17640,6 @@
           }
         }
       },
-      "VpResponse": {
-        "type": "object",
-        "description": "`POST /oauth/vp/response` response.",
-        "required": [
-          "status",
-          "session_token",
-          "code",
-          "redirect_uri",
-          "user_id"
-        ],
-        "properties": {
-          "acr": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Assured level of identity."
-          },
-          "amr": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "Auth methods used."
-          },
-          "code": {
-            "type": "string",
-            "description": "The OAuth authorization code."
-          },
-          "redirect_uri": {
-            "description": "The pending request's redirect target."
-          },
-          "session_token": {
-            "type": "string",
-            "description": "The minted session token."
-          },
-          "status": {
-            "type": "string",
-            "description": "Always `verified` on success."
-          },
-          "user_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The verified user id."
-          }
-        }
-      },
-      "VpResponseRequest": {
-        "type": "object",
-        "description": "Request body for vpresponse.",
-        "required": [
-          "vp_token",
-          "nonce"
-        ],
-        "properties": {
-          "nonce": {
-            "type": "string",
-            "description": "The nonce from the authorization request.\nThe nonce."
-          },
-          "presentation_submission": {
-            "description": "The presentation submission."
-          },
-          "vp_token": {
-            "type": "string",
-            "description": "The vp token."
-          }
-        }
-      },
       "WalletAuthorizeQuery": {
         "type": "object",
         "description": "The walletauthorizequery type.",
@@ -17103,6 +17650,13 @@
           "client_id": {
             "type": "string",
             "description": "The OAuth client starting the sign-in (bound into the issued code).\nclient identifier."
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The DCQL credential-format pin (DESIGN §9a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves."
           },
           "nonce": {
             "type": [

@@ -408,3 +408,76 @@ pub async fn provision_user_role(
     let _ = conn.commit().await;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// Request body for `provision/oauth_client_exempt`.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ProvisionClientExemptRequest {
+    /// The client identifier whose exemptions change.
+    pub client_id: String,
+    /// The registration-scoped PAR exemption (PGAUTH-2). Waives the
+    /// PAR-mandatory reject for this ONE client; PKCE stays required.
+    pub par_exempt: bool,
+    /// The registration-scoped DPoP exemption. Set together with
+    /// `par_exempt` for a public client with no key material.
+    pub dpop_exempt: bool,
+}
+
+/// `POST /v1/admin/provision/oauth_client_exempt` - set the
+/// REGISTRATION-SCOPED posture exemptions on an existing OAuth client.
+///
+/// This is the privileged write path for `par_exempt`/`dpop_exempt`
+/// (DESIGN S3.2.5, PGAUTH-2). The flags are deliberately NOT settable
+/// through DCR: a third-party client must never be able to relax the
+/// posture it is evaluated under. Only a caller holding the provisioning
+/// scope reaches here, and the target must already exist - this endpoint
+/// flips flags on a registered client, it never creates one.
+///
+/// PKCE is NOT waivable: it is a real client capability (authlib ships
+/// `rfc7636`), so exempting it would lower security for no benefit.
+#[utoipa::path(
+    post,
+    operation_id = "provision.oauth_client_exempt",
+    path = "/v1/admin/provision/oauth_client_exempt",
+    request_body = ProvisionClientExemptRequest,
+    responses(
+        (status = 204, description = "Exemptions applied"),
+        (status = 403, description = "Missing provisioning scope"),
+        (status = 404, description = "Unknown client"),
+    ),
+    security(("sentin8:auth:admin:write" = [])),
+    tag = "auth",
+)]
+pub async fn provision_client_exempt(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProvisionClientExemptRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let env = authorize_provisioning(&state, &headers).await?;
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    crate::admin::set_tenant_context(&mut conn, env).await;
+    let updated = sqlx::query(
+        r#"UPDATE oauth_clients
+              SET par_exempt = $2,
+                  dpop_exempt = $3,
+                  updated_at = now()
+            WHERE client_id = $1
+              AND env_id = $4"#,
+    )
+    .bind(&req.client_id)
+    .bind(req.par_exempt)
+    .bind(req.dpop_exempt)
+    .bind(env)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .rows_affected();
+    let _ = conn.commit().await;
+    if updated == 0 {
+        return Err((StatusCode::NOT_FOUND, "unknown client".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

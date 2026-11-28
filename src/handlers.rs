@@ -176,6 +176,15 @@ pub async fn sign_in(
     }
 
     // Verify bcrypt password hash.
+    //
+    // Log the LENGTH only: a client that appends to (or fails to clear) a
+    // pre-filled field submits a longer value that fails bcrypt identically to
+    // a wrong password, and the two are indistinguishable from the response.
+    tracing::info!(
+        email = %req.email,
+        password_len = req.password.len(),
+        "auth: sign-in password received"
+    );
     let valid = user
         .password_hash
         .as_ref()

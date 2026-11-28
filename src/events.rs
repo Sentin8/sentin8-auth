@@ -203,19 +203,30 @@ pub async fn emit_post_notification(
     body: &str,
     metadata: serde_json::Value,
 ) {
-    let mut conn = match pool.acquire().await {
-        Ok(c) => c,
+    // The context set and the INSERT must share ONE transaction.
+    //
+    // `sentin8_set_tenant_context` uses `set_config(..., is_local => true)`,
+    // which is TRANSACTION-local: called on a pooled connection outside a
+    // transaction it sets nothing, `sentin8_context_initialized()` stays false,
+    // and `auth.post_outbox` (FORCE RLS) rejects the row with
+    //   new row violates row-level security policy for table "post_outbox".
+    // Every notification was therefore dropped - welcome mail, password resets,
+    // MFA alerts AND the CIBA "approve this sign-in" request, whose absence is
+    // what left a customer's inbox empty. Wrapping both statements in a
+    // transaction is what makes the policy's context check pass.
+    let mut tx = match pool.begin().await {
+        Ok(t) => t,
         Err(e) => {
-            tracing::warn!(error = %e, "auth: failed to acquire connection for post notification");
+            tracing::warn!(error = %e, "auth: failed to begin post notification tx");
             return;
         }
     };
     let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
         .bind(env_id)
-        .execute(&mut *conn)
+        .execute(&mut *tx)
         .await;
-    let _ = sqlx::query(
-        r#"INSERT INTO post_outbox (env_id, message_type, category, priority,
+    let inserted = sqlx::query(
+        r#"INSERT INTO auth.post_outbox (env_id, message_type, category, priority,
            recipient_user_id, recipient_email, subject, body, metadata)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#,
     )
@@ -228,12 +239,18 @@ pub async fn emit_post_notification(
     .bind(subject)
     .bind(body)
     .bind(&metadata)
-    .execute(&mut *conn)
-    .await
-    .map_err(|e| {
-        tracing::warn!(error = %e, message_type = %message_type, "auth: failed to queue post notification");
-        e
-    });
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        Ok(_) => {
+            if let Err(e) = tx.commit().await {
+                tracing::warn!(error = %e, message_type = %message_type, "auth: failed to commit post notification");
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, message_type = %message_type, "auth: failed to queue post notification");
+        }
+    }
 }
 
 /// Spawn the auth post pusher: drains `auth.post_outbox` and calls
@@ -305,52 +322,93 @@ async fn drain_and_push_post(
     post_url: &str,
 ) -> anyhow::Result<usize> {
     use sqlx::Row;
-    let rows = sqlx::query(
-        r#"SELECT id, env_id, message_type, category, priority,
-                  recipient_user_id, recipient_email, subject, body, metadata
-             FROM post_outbox WHERE pushed = false ORDER BY created_at LIMIT 50"#,
-    )
-    .fetch_all(&pool)
-    .await?;
+    // Envs that have unpushed rows (owner-side SECURITY DEFINER helper - no
+    // row content). A bare-pool `SELECT ... FROM post_outbox` returns ZERO
+    // rows here: the table is FORCE RLS and this task has no tenant context,
+    // so every notification ever queued sat unpushed forever. Verified: as
+    // `sentin8_auth_service` the old query matched 0 of 16 rows.
+    let envs: Vec<Uuid> =
+        sqlx::query_scalar("SELECT env_id FROM auth.auth_post_outbox_unpushed_envs()")
+            .fetch_all(&pool)
+            .await?;
+
     let mut pushed = 0usize;
-    for row in &rows {
-        let env_id: Uuid = row.get("env_id");
-        let payload = serde_json::json!({
-            "message_type": row.get::<String, _>("message_type"),
-            "category": row.get::<String, _>("category"),
-            "priority": row.get::<String, _>("priority"),
-            "recipient_user_id": row.get::<Option<Uuid>, _>("recipient_user_id"),
-            "recipient_email": row.get::<Option<String>, _>("recipient_email"),
-            "subject": row.get::<String, _>("subject"),
-            "body": row.get::<String, _>("body"),
-            "metadata": row.get::<serde_json::Value, _>("metadata"),
-        });
-        let resp = client
-            .post(format!("{}/v1/send", post_url.trim_end_matches('/')))
-            .header("X-Sentin8-Env-Id", env_id.to_string())
-            .json(&payload)
-            .send()
-            .await;
-        match resp {
-            Ok(r) if r.status().is_success() => {
-                let id: Uuid = row.get("id");
-                let _ = sqlx::query(
-                    "UPDATE post_outbox SET pushed = true, pushed_at = now() WHERE id = $1",
-                )
-                .bind(id)
-                .execute(&pool)
+    for env_id in envs {
+        // Read the batch under the env's context (FORCE RLS; one explicit
+        // transaction per env - the context is transaction-local, so it
+        // must be set on the same connection as the read).
+        let mut tx = pool.begin().await?;
+        set_context(&mut tx, env_id).await;
+        let rows = sqlx::query(
+            r#"SELECT id, env_id, message_type, category, priority,
+                      recipient_user_id, recipient_email, subject, body, metadata
+                 FROM post_outbox WHERE pushed = false ORDER BY created_at LIMIT 50"#,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+
+        for row in &rows {
+            let payload = serde_json::json!({
+                // The ROW's tenant, not the pusher's own (the platform token
+                // carries the SYSTEM env). Post honours this only for a
+                // cert-authenticated platform workload.
+                "env_id": env_id,
+                "message_type": row.get::<String, _>("message_type"),
+                "category": row.get::<String, _>("category"),
+                "priority": row.get::<String, _>("priority"),
+                "recipient_user_id": row.get::<Option<Uuid>, _>("recipient_user_id"),
+                "recipient_email": row.get::<Option<String>, _>("recipient_email"),
+                "subject": row.get::<String, _>("subject"),
+                "body": row.get::<String, _>("body"),
+                "metadata": row.get::<serde_json::Value, _>("metadata"),
+            });
+            let resp = client
+                .post(format!("{}/v1/send", post_url.trim_end_matches('/')))
+                .header("X-Sentin8-Env-Id", env_id.to_string())
+                .json(&payload)
+                .send()
                 .await;
-                pushed += 1;
+            match resp {
+                Ok(r) if r.status().is_success() => {
+                    let id: Uuid = row.get("id");
+                    // The UPDATE is under the row's env context too (same
+                    // transaction-local rule); `pushed = false` re-check keeps
+                    // a concurrent pass from double-marking.
+                    let mut tx = pool.begin().await?;
+                    set_context(&mut tx, env_id).await;
+                    let _ = sqlx::query(
+                        "UPDATE post_outbox SET pushed = true, pushed_at = now() \
+                         WHERE id = $1 AND pushed = false",
+                    )
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await;
+                    tx.commit().await?;
+                    pushed += 1;
+                }
+                Ok(r) => {
+                    tracing::warn!(status = %r.status(), "auth: post send rejected - will retry");
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "auth: post send failed - will retry");
+                }
             }
-            Ok(r) => {
-                tracing::warn!(status = %r.status(), "auth: post send rejected - will retry");
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "auth: post send failed - will retry");
-            }
+        }
+        if pushed >= 100 {
+            return Ok(pushed); // batch cap - next pass continues
         }
     }
     Ok(pushed)
+}
+
+/// Set the tenant context on a transaction (transaction-local GUCs - the
+/// same-connection rule `emit_post_notification` documents).
+async fn set_context(conn: &mut sqlx::PgConnection, env_id: Uuid) {
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1, '', '', '', false, false)")
+        .bind(env_id)
+        .execute(conn)
+        .await;
 }
 
 #[cfg(test)]

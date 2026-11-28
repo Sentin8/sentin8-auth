@@ -1122,34 +1122,64 @@ struct UserLookup {
 /// is resolved from the user's env at the insert site.
 async fn lookup_user_by_identifier(pool: &sqlx::PgPool, identifier: &str) -> Option<UserLookup> {
     use sqlx::Row;
+    // `auth.users` is FORCE RLS, so a bare-pool query sees ZERO rows: the
+    // policy needs `sentin8_context_initialized()` AND
+    // `env_id = sentin8_current_env_id()`. Without context the lookup
+    // returned None, the `if let Some(user)` below was skipped, and NO
+    // CIBA notification was ever queued - the customer's inbox stayed
+    // empty while bc-authorize still answered 200 (the request exists in
+    // Valkey, so the protocol looked healthy). Verified: as
+    // `sentin8_auth_service` this query matches 0 rows bare and 154 with
+    // the system env context, which is what the caller uses.
+    //
+    // The identifier is a login hint (email / sub), NOT a tenant-scoped
+    // claim, so the lookup legitimately spans tenants - the same reason
+    // bc-authorize reads oauth_clients under the SYSTEM env context
+    // (`with_client_env` above). The context must be set on the SAME
+    // connection as the query, and it is transaction-local, so both
+    // statements share one transaction (the same rule
+    // `emit_post_notification` documents).
+    let mut tx = match pool.begin().await {
+        Ok(t) => t,
+        Err(_) => return None,
+    };
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1, '', '', '', false, false)")
+        .bind(crate::config::SYSTEM_ENV_ID)
+        .execute(&mut *tx)
+        .await;
     // Try as UUID (sub claim).
     if let Ok(uid) = uuid::Uuid::parse_str(identifier) {
         if let Some(r) = sqlx::query("SELECT id, env_id, email FROM users WHERE id = $1")
             .bind(uid)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await
             .ok()?
         {
-            return Some(UserLookup {
+            let found = UserLookup {
                 id: r.get("id"),
                 env_id: r.get("env_id"),
                 email: r.get("email"),
-            });
+            };
+            let _ = tx.commit().await;
+            return Some(found);
         }
     }
     // Try as email.
     if let Some(r) = sqlx::query("SELECT id, env_id, email FROM users WHERE email = $1")
         .bind(identifier)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await
         .ok()?
     {
-        return Some(UserLookup {
+        let found = UserLookup {
             id: r.get("id"),
             env_id: r.get("env_id"),
             email: r.get("email"),
-        });
+        };
+        let _ = tx.commit().await;
+        return Some(found);
     }
+    let _ = tx.commit().await;
     None
 }
 
@@ -1182,6 +1212,7 @@ mod tests {
             verification_uri_base: None,
             request: None,
             request_uri: None,
+            acr_values: None,
         };
         assert!(req.login_hint.is_none());
         assert_eq!(req.delivery.as_deref(), None);
@@ -1210,6 +1241,7 @@ mod tests {
             verification_uri_base: None,
             request: None,
             request_uri: None,
+            acr_values: None,
         };
         assert_eq!(req.login_hint.as_deref(), Some("user@example.com"));
         assert_eq!(req.binding_message.as_deref(), Some("Approve login?"));

@@ -101,6 +101,34 @@ pub fn active_signing_alg() -> &'static str {
     }
 }
 
+/// Resolve a PROFILE-STORED signing family to the family actually used.
+///
+/// The profile column carries an OVERRIDE ONLY (DESIGN §9a.9a): the empty
+/// string means "no tenant intent - use the deployment's mode", and only a
+/// non-empty value pins a family. Every consumer of a stored family MUST
+/// resolve through this function, because an empty string reaching the
+/// key lookup used to select the ML-DSA arm (a PQ key on a classical
+/// fleet), while discovery advertised the mode-derived family - the token
+/// and the metadata disagreed and the id_token carried a `kid` from a
+/// family the verifier was never told about.
+///
+/// # Examples
+///
+/// ```
+/// // An explicit override always wins.
+/// assert_eq!(sentin8_auth_server::jwks::resolve_signing_family("RS256"), "RS256");
+/// // The empty string follows the deployment mode.
+/// let derived = sentin8_auth_server::jwks::resolve_signing_family("");
+/// assert!(derived == "MLDSA65" || derived == "RS256");
+/// ```
+pub fn resolve_signing_family(stored: &str) -> &str {
+    if stored.is_empty() {
+        active_signing_alg()
+    } else {
+        stored
+    }
+}
+
 /// Load the AES-256-GCM master key for at-rest key encryption.
 ///
 /// Returns `None` when `SENTIN8_AUTH_MASTER_KEY` is unset - callers decide
@@ -812,6 +840,10 @@ impl SigningKeys {
                 .encode(serde_json::to_vec(claims).map_err(|e| format!("serialize claims: {e}"))?);
             return Ok(format!("{header_b64}.{payload_b64}."));
         }
+        // DESIGN §9a.9a: an empty family is NOT a PQ request - it is "no
+        // override", resolved through the single helper so the minted
+        // family always matches what discovery advertised.
+        let alg = resolve_signing_family(alg);
         let key = self
             .signing_key_for(alg)
             .ok_or_else(|| format!("no {alg} signing key available"))?;
@@ -1370,7 +1402,11 @@ impl SigningKeys {
                 .iter()
                 .rev()
                 .find(|k| k.alg == "ES256" && k.can_sign()),
-            "MLDSA65" | "" => self
+            // Only the EXPLICIT PQ family maps here. An empty string is
+            // resolved to the mode-derived family by `sign_value_alg`
+            // before it reaches this lookup, so `""` must never silently
+            // select a PQ key (DESIGN §9a.9a).
+            "MLDSA65" => self
                 .all
                 .iter()
                 .rev()
@@ -2014,13 +2050,39 @@ mod tests {
         let claims = keys.verify_raw(&token).unwrap();
         assert_eq!(claims["sub"], "user-123");
 
-        // Empty family = process default (active key's family).
+        // Empty family is NOT a PQ request (DESIGN §9a.9a): it resolves
+        // through `resolve_signing_family` to the deployment mode's
+        // family. On this classical test fleet that is RS256 - the old
+        // `signing_key_for("")` arm silently selected ML-DSA, which made
+        // the minted `kid` absent from the verifier's filtered JWKS.
         let token = keys.sign_value_alg(&mk_claims(), "").unwrap();
+        let header_b64 = token.split('.').next().unwrap();
+        let header: serde_json::Value = serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(header_b64)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(header["alg"], resolve_signing_family(""));
         let claims = keys.verify_raw(&token).unwrap();
         assert_eq!(claims["sub"], "user-123");
 
         // Unknown family is rejected, never silently defaulted.
         assert!(keys.sign_value_alg(&mk_claims(), "HS256").is_err());
+    }
+
+    // AUTHSEED-1 - the stored family is an OVERRIDE, never a mode
+    // contradiction. `''` must always mean "use the deployment mode", and
+    // an explicit family must always win.
+    #[test]
+    fn resolve_signing_family_treats_empty_as_mode_and_honours_override() {
+        assert_eq!(resolve_signing_family("RS256"), "RS256");
+        assert_eq!(resolve_signing_family("MLDSA65"), "MLDSA65");
+        assert_eq!(resolve_signing_family("ES256"), "ES256");
+        // The empty family follows the process mode - never a hardcoded
+        // PQ default (the AUTHSEED-1 defect: a classical fleet advertised
+        // and minted ML-DSA, which no standard OIDC RP can verify).
+        assert_eq!(resolve_signing_family(""), active_signing_alg());
     }
 
     #[test]

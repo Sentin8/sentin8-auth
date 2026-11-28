@@ -615,6 +615,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::provision::provision_user_role),
         )
         .route(
+            "/v1/admin/provision/oauth_client_exempt",
+            post(crate::provision::provision_client_exempt),
+        )
+        .route(
             "/v1/admin/invitations",
             get(admin::list_invitations).post(admin::create_invitation),
         )
@@ -983,11 +987,14 @@ async fn jwks_endpoint(State(state): State<AppState>, headers: HeaderMap) -> Jso
     // are the caller's env-resolved signing FAMILY only. An RS256 rig
     // tenant sees RSA keys (the suite's Java JOSE stack cannot parse
     // ML-DSA); an ML-DSA tenant sees ML-DSA keys. Resolution failure
-    // (no pool row / headerless caller) keeps EVERYTHING published -
+    // (no pool row / headerless caller) keeps the FULL set published -
     // the platform-wide verification surface is the honest fallback.
-    let family = crate::oauth::resolve_security_profile(&state.pool, &headers, "env")
+    // DESIGN §9a.9a: the stored family is an OVERRIDE; an empty value
+    // resolves to the deployment mode through the single helper.
+    let stored_family = crate::oauth::resolve_security_profile(&state.pool, &headers, "env")
         .await
         .signing_alg;
+    let family = crate::jwks::resolve_signing_family(&stored_family);
     // FRESH-set read: the published JWKS reflects the DB every request -
     // rotation (the in-process daily timer OR the conformance rig's
     // forced operator rotation through /v1/internal/keys/rotate) goes
@@ -996,13 +1003,13 @@ async fn jwks_endpoint(State(state): State<AppState>, headers: HeaderMap) -> Jso
     let keys_now = crate::jwks::SigningKeys::load_fresh(&state.pool)
         .await
         .unwrap_or_else(|_| (*state.keys).clone());
-    if family.is_empty() || !sentin8_families().iter().any(|f| f == &family) {
-        // No resolvable family - platform-neutral: both families stay
+    if !sentin8_families().iter().any(|f| f == &family) {
+        // Unrecognised family - platform-neutral: both families stay
         // published (a verifier never fetches JWKS without a kid to
         // match, and rotation overlap needs the full set).
         return Json(JwksResponse::from_keys(&keys_now));
     }
-    Json(JwksResponse::from_keys_family(&keys_now, &family))
+    Json(JwksResponse::from_keys_family(&keys_now, family))
 }
 
 /// The JWT signing families the service understands (DESIGN §9a.9).

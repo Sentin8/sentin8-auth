@@ -514,6 +514,17 @@ CREATE TABLE IF NOT EXISTS auth.oauth_clients (
     -- never self-exempt. Proofs presented by exempt clients are still
     -- verified (opt-in sender-constraining).
     dpop_exempt BOOLEAN NOT NULL DEFAULT false,
+    -- Explicit PAR exemption (PGAUTH-2). The FAPI postures mandate a
+    -- pushed authorization request (`security_profiles.require_par`), and
+    -- a plain OIDC relying party whose stack has no pushed-request client
+    -- can never satisfy that - pgAdmin's bundled authlib carries no PAR
+    -- helper at all. The flag waives the PAR-mandatory reject for ONE
+    -- registered client, following the same REGISTRATION-SCOPED pattern
+    -- as `dpop_exempt` and `sender_constrain`: it is NOT settable through
+    -- DCR (a third-party client must never self-exempt), the seed writes
+    -- it, and PKCE stays REQUIRED - the exemption names PAR alone, so a
+    -- future posture flag is not silently inherited.
+    par_exempt BOOLEAN NOT NULL DEFAULT false,
     -- DPoP sender-binding flag (SEC-2.2.5 / design 9a.22 DPoPRS-2). When
     -- true, the client's registered sender-constraint posture is DPoP:
     -- the token exchange MUST present a live DPoP proof even when a
@@ -1310,13 +1321,18 @@ CREATE TABLE IF NOT EXISTS auth.security_profiles (
     max_token_lifetime INTEGER NOT NULL DEFAULT 3600,  -- seconds
     refresh_rotation BOOLEAN NOT NULL DEFAULT true,    -- Rotate refresh tokens on use
     -- JWT signing algorithm family for tokens minted under this profile
-    -- (DESIGN §9a.9). MLDSA65 is the platform default (PQ signatures);
-    -- RS256 serves suite-compatible tenants (the OIDF conformance
-    -- rig's Java client cannot verify ML-DSA JOSE). Resolved
-    -- platform → org → env alongside the flags; the TLS transport mode
-    -- (SENTIN8_TLS_PQ_MODE) stays process-level by physical necessity.
-    signing_alg     TEXT NOT NULL DEFAULT 'MLDSA65'
-                     CHECK (signing_alg IN ('MLDSA65', 'RS256', 'ES256')),
+    -- (DESIGN §9a.9/§9a.9a). The column carries an OVERRIDE ONLY: the
+    -- empty string means "no tenant intent - sign with the family the
+    -- deployment's mode resolves to" (`SENTIN8_TLS_PQ_MODE`: MLDSA65 when
+    -- PQ, RS256 when classical). A non-empty value pins one family for
+    -- this scope (the conformance rig's Java client cannot verify ML-DSA
+    -- JOSE, so it sets 'RS256' explicitly). Resolution is single-sourced
+    -- in `jwks::resolve_signing_family`, so a stored literal can never
+    -- contradict the mode; `MLDSA65` is NOT a default - a classical fleet
+    -- must advertise RS256 or every standard OIDC relying party fails
+    -- id_token verification (AUTHSEED-1).
+    signing_alg     TEXT NOT NULL DEFAULT ''
+                     CHECK (signing_alg IN ('', 'MLDSA65', 'RS256', 'ES256')),
     -- Attestation-based client authentication (draft-ietf-oauth-
     -- attestation-based-client-auth; DESIGN §9a.19): the vci_haip profile
     -- admits `OAuth-Client-Attestation` + `OAuth-Client-Attestation-PoP`
@@ -1354,9 +1370,16 @@ CREATE TABLE IF NOT EXISTS auth.security_profiles (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_security_profiles_unique
     ON auth.security_profiles (scope, org_id, env_id) NULLS NOT DISTINCT;
 
--- Seed platform default: FAPI 2.0 (PQ signatures - the default family)
+-- Seed platform default: FAPI 2.0 posture, NO signing override.
+--
+-- `signing_alg` is intentionally '' (DESIGN §9a.9a): the platform row must
+-- carry no family literal, so the fleet signs with whatever
+-- SENTIN8_TLS_PQ_MODE resolves to. Pinning 'MLDSA65' here made a
+-- `classical` deployment advertise ML-DSA id_tokens and ML-DSA-only JWKS,
+-- which no standard OIDC relying party can verify (AUTHSEED-1). A tenant
+-- that needs a specific family pins it on its own env-scoped row.
 INSERT INTO auth.security_profiles (scope, profile, require_par, require_mtls, require_jarm, require_dpop, require_iss, max_token_lifetime, refresh_rotation, signing_alg)
-VALUES ('platform', 'fapi_2', true, false, true, true, true, 900, true, 'MLDSA65')
+VALUES ('platform', 'fapi_2', true, false, true, true, true, 900, true, '')
 ON CONFLICT (scope, org_id, env_id) DO NOTHING;
 
 -- fapi_ciba / fapi_2_message_signing are opt-in per env (SEC.PROF.6): when an
@@ -2878,12 +2901,31 @@ CREATE POLICY post_outbox_dml ON auth.post_outbox
     USING (sentin8_context_initialized() AND env_id = sentin8_current_env_id())
     WITH CHECK (sentin8_context_initialized() AND env_id = sentin8_current_env_id());
 
+-- Owner-side env helper (RLS drain discipline, same contract as
+-- sys.sys_post_outbox_unpushed_envs). The auth post pusher task has NO
+-- tenant context of its own, so its bare-pool `SELECT ... WHERE pushed =
+-- false` silently returned 0 rows under FORCE RLS: nothing was ever
+-- drained, and every queued notification (welcome mail, password resets,
+-- MFA alerts, the CIBA "approve this sign-in" request) sat unpushed
+-- forever. This returns only env UUIDs (no row content); the pusher sets
+-- per-env context and drains each row's read/update under it.
+CREATE OR REPLACE FUNCTION auth.auth_post_outbox_unpushed_envs()
+    RETURNS TABLE (env_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER AS $fn$
+BEGIN
+    RETURN QUERY SELECT DISTINCT o.env_id FROM post_outbox o WHERE o.pushed = false;
+END;
+$fn$;
+
 
 -- ── Schema grants (service-owned - the 2026-10-03 ownership pass) ─────
 -- This service's own schema: USAGE for its role (platform.sql no longer
 -- seeds per-service USAGE; the service declares it here).
 GRANT USAGE ON SCHEMA auth TO sentin8_auth_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth.outbox TO sentin8_auth_service;
+-- The post pusher enumerates envs through this SECURITY DEFINER helper
+-- (auth.post_outbox is FORCE RLS and the pusher has no context of its own).
+GRANT EXECUTE ON FUNCTION auth.auth_post_outbox_unpushed_envs() TO sentin8_auth_service;
 -- DCR gate table (read by the DCR endpoint on the pool role),
 -- the secondary auth-domain read surfaces, and the local audit journal.
 GRANT SELECT ON auth.m2m_scope_grants TO sentin8_auth_service;

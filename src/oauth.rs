@@ -197,6 +197,13 @@ pub struct AuthenticatedClient {
     /// platform seed - never settable via DCR or the client-management API.
     /// The DPoP exempt.
     pub dpop_exempt: bool,
+    /// Explicit PAR exemption (oauth_clients.par_exempt, PGAUTH-2). True
+    /// only for a platform-registered public client whose OIDC stack has
+    /// no pushed-request support (the pgAdmin console). Waives the
+    /// PAR-mandatory reject for THAT client; PKCE stays required. Never
+    /// settable via DCR.
+    /// The PAR exempt.
+    pub par_exempt: bool,
     /// The registered DPoP sender-binding posture (oauth_clients.dpop_bound,
     /// DESIGN 9a.22 DPoPRS-2): true = the client's tokens are DPoP-constrained
     /// even when a certificate authenticates the request (the FAPI2
@@ -798,6 +805,7 @@ pub async fn authenticate_client(
         .try_get::<Vec<String>, _>("post_logout_redirect_uris")
         .unwrap_or_default();
     let dpop_exempt: bool = row.try_get("dpop_exempt").unwrap_or(false);
+    let par_exempt: bool = row.try_get("par_exempt").unwrap_or(false);
     let dpop_bound: bool = row.try_get("dpop_bound").unwrap_or(false);
     let sender_constrain: String =
         row.try_get("sender_constrain").unwrap_or_else(|_| "any".to_string());
@@ -869,6 +877,7 @@ pub async fn authenticate_client(
             attested_jkt: None,
             dpop_jkt: None,
             dpop_exempt,
+            par_exempt,
             dpop_bound,
             sender_constrain: sender_constrain.clone(),
             authorization_details_types: authorization_details_types.clone(),
@@ -1107,6 +1116,7 @@ pub async fn authenticate_client(
         attested_jkt,
         dpop_jkt: None,
         dpop_exempt,
+        par_exempt,
         dpop_bound,
         sender_constrain: sender_constrain.clone(),
         authorization_details_types,
@@ -1693,11 +1703,9 @@ pub async fn discovery(
         // oidcc-idtoken-unsigned module requires the advertisement (the
         // no-skip rule §9a.10 - the suite SKIPPED the module otherwise).
         id_token_signing_alg_values_supported: {
-            let base = if profile.signing_alg.is_empty() {
-                vec![crate::jwks::active_signing_alg().into()]
-            } else {
-                vec![profile.signing_alg.clone()]
-            };
+            // DESIGN §9a.9a - ONE resolution point: an empty stored family
+            // means "follow the deployment mode", never "assume PQ".
+            let base = vec![crate::jwks::resolve_signing_family(&profile.signing_alg).to_string()];
             let fapi_family = profile.require_par || profile.require_mtls;
             if fapi_family {
                 base
@@ -1713,11 +1721,9 @@ pub async fn discovery(
         // token - per-tenant §9a.9, not the process default). An empty
         // array while proofs are accepted is a lie and crashes
         // registry-driven consumers (the suite indexes [0]).
-        dpop_signing_alg_values_supported: vec![if profile.signing_alg.is_empty() {
-            crate::jwks::active_signing_alg().into()
-        } else {
-            profile.signing_alg.clone()
-        }],
+        dpop_signing_alg_values_supported: vec![
+            crate::jwks::resolve_signing_family(&profile.signing_alg).to_string(),
+        ],
         authorization_response_iss_parameter_supported: profile.require_iss,
         // FAPI1-ADV/FAPI2-SP (the suite's FAPICheckDiscEndpointRequestObject
         // SigningAlgValuesSupported): the FAPI postures advertise the
@@ -4206,8 +4212,8 @@ pub async fn authorize(
     // app role and every authorize request failed with "unknown client_id".
     let client_row = with_client_env(&state, params.client_id.clone()).await;
     let client_row = match client_row {
-        Some((consent_required, redirect_uris, rar_types)) => {
-            (consent_required, redirect_uris, rar_types)
+        Some((consent_required, redirect_uris, rar_types, par_exempt)) => {
+            (consent_required, redirect_uris, rar_types, par_exempt)
         }
         None => {
             // RFC 6749 §4.1.2.1 (DESIGN §9a.22 - the browser-visible
@@ -4233,7 +4239,18 @@ pub async fn authorize(
                 .into_response();
         }
     };
-    let (_consent_required_meta, client_redirect_uris, client_rar_types) = client_row;
+    let (_consent_required_meta, client_redirect_uris, client_rar_types, par_exempt) = client_row;
+
+    // PGAUTH-2 (§9a.22, the REGISTRATION-SCOPED posture pattern): the
+    // PAR-mandatory reject is WAIVED for a registered exempt client. The
+    // exemption exists for a plain OIDC relying party whose stack carries
+    // no pushed-request client at all (the pgAdmin console - its bundled
+    // authlib has no PAR helper), so the alternative is not "a slightly
+    // less compliant client" but "no console sign-in whatsoever". It
+    // names PAR ALONE: PKCE stays required below, JARM/DPoP/iss are
+    // untouched, and the flag is seed-written only (never DCR), so no
+    // third-party client can self-exempt.
+    let missing_par = missing_par && !par_exempt;
 
     // - inline RAR (PAR-stored details were validated at push
     // time): each `type` must be in the client's registered
@@ -5273,6 +5290,14 @@ pub async fn authorize_continue(
     headers: HeaderMap,
     Json(req): Json<AuthorizeContinueRequest>,
 ) -> Result<Response, (StatusCode, String)> {
+    // The client's `state` decides whether the callback minta a NATIVE handoff
+    // (state `native:<flow>`) or does a plain browser redirect. Log it: a wrong
+    // value here is invisible downstream.
+    tracing::info!(
+        state = %req.state,
+        redirect_uri = %req.redirect_uri,
+        "auth: authorize/continue state"
+    );
     // Verify the session is valid.
     let session = crate::sessions::Session::find_by_token(&state.pool, &req.session_token)
         .await
@@ -5286,7 +5311,7 @@ pub async fn authorize_continue(
     // re-validate the redirect_uri against the client's
     // registered allow-list before issuing any code (open-redirect
     // defense). Context-scoped lookup (RLS).
-    let (_consent_meta, redirect_uris, _rar_types) = with_client_env(&state, req.client_id.clone())
+    let (_consent_meta, redirect_uris, _rar_types, _par_exempt) = with_client_env(&state, req.client_id.clone())
         .await
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown client_id".into()))?;
     if !redirect_uri_registered(&redirect_uris, &req.redirect_uri) {
@@ -5992,8 +6017,16 @@ pub async fn token(
     // clients under FAPI - sender-constraining is required) and the grant
     // family. First-party public clients are admitted via the dpop_exempt
     // path below; everything else must satisfy the profile.
+    //
+    // PGAUTH-2: a PAR-exempt client is admitted here too. The exemption
+    // exists for a plain OIDC relying party whose stack carries no
+    // pushed-request client and no DPoP client (the pgAdmin console), so
+    // the FAPI auth-method allow-list (`none` | mTLS | private_key_jwt)
+    // would reject the only credential shape such a console can hold. The
+    // exemption is seed/provision-written only (never DCR), so it cannot
+    // widen the allow-list for a self-registered client.
     if let Some(fapi) = crate::fapi::FapiProfile::from_str(&profile.profile) {
-        if !fapi.is_auth_method_allowed(client.auth_method) {
+        if !fapi.is_auth_method_allowed(client.auth_method) && !client.par_exempt {
             return Err(TokenError::OAuth(OAuthTokenError::with_desc(
                 StatusCode::UNAUTHORIZED,
                 "invalid_client",
@@ -10148,14 +10181,15 @@ async fn client_uses_backchannel_logout(
 async fn with_client_env(
     state: &AppState,
     client_id: String,
-) -> Option<(bool, Vec<String>, Vec<String>)> {
+) -> Option<(bool, Vec<String>, Vec<String>, bool)> {
     let mut tx = state.pool.begin().await.ok()?;
     let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
         .bind(crate::config::SYSTEM_ENV_ID)
         .execute(&mut *tx)
         .await;
     let row = sqlx::query!(
-        r#"SELECT consent_required, redirect_uris, authorization_details_types
+        r#"SELECT consent_required, redirect_uris, authorization_details_types,
+                  par_exempt
              FROM oauth_clients WHERE client_id = $1"#,
         client_id,
     )
@@ -10169,6 +10203,7 @@ async fn with_client_env(
             r.consent_required,
             r.redirect_uris,
             r.authorization_details_types,
+            r.par_exempt,
         )
     })
 }
@@ -10391,6 +10426,17 @@ pub async fn verify_client_signed_jwt(
         }
     }
     if !verified {
+        // The failure mode this guards: a client registered WITHOUT a JWKS
+        // looks identical, from the caller's side, to a key mismatch - both
+        // surface as the same opaque reject. Name the client and which of the
+        // two key sources was empty so the difference is visible in the log
+        // instead of requiring a manual DB replay.
+        tracing::warn!(
+            client_id = %client_id,
+            has_inline_jwks = jwks.is_some(),
+            has_jwks_uri = jwks_uri.is_some(),
+            "bc-authorize: request object signature verification failed"
+        );
         return Err(
             "invalid_request_object: request object signature verification failed".into(),
         );

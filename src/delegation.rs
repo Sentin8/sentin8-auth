@@ -365,12 +365,16 @@ pub async fn delegate_access_token(
     )
     .await
     .signing_alg;
+    // DESIGN §9a.9a - an empty stored family means "follow the mode",
+    // resolved through the single helper so the minted kid is always in
+    // the verifier's filtered JWKS.
+    let tenant_family = crate::jwks::resolve_signing_family(&tenant_family);
     let token = state
         .keys
         .sign_value_alg(
             &serde_json::to_value(&claims)
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-            &tenant_family,
+            tenant_family,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 

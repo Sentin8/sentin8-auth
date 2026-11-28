@@ -108,6 +108,12 @@ paths(
         crate::wallet::credential_offer_document,
         crate::wallet::credential_verifier_metadata,
         crate::wallet::wallet_verifier_done,
+        // §9a.19x (the certificate-profile pass): the two CRL surfaces the
+        // mdoc DS certificate names as its CRL Distribution Point - the
+        // env profile's issuance-CA CRL and the plain posture's per-key
+        // self-issuer CRL. Both are served as application/pkix-crl.
+        crate::wallet::issuance_crl,
+        crate::wallet::key_crl,
         crate::webfinger::webfinger,
         crate::backchannel_logout::trigger_backchannel_logout,
         crate::ciba::bc_authorize,
@@ -207,6 +213,9 @@ paths(
         crate::provision::provision_group_role,
         crate::provision::provision_group_member,
         crate::provision::provision_user_role,
+        // PGAUTH-2: the privileged write path for the registration-scoped
+        // PAR/DPoP posture exemptions (never settable through DCR).
+        crate::provision::provision_client_exempt,
  // ── Audit ──────────────────────────────────────────────────────
         crate::admin::list_audit_events,
  // ── Actor Tokens ───────────────────────────────────────────────

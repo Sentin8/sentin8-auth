@@ -217,7 +217,7 @@ async fn oidf_vci_nonce_endpoint_and_first_proof_consumption() {
     // gone; the freshness lives server-side, the Valkey TTL).
     let extra: Vec<&str> = nonce_resp
         .as_object()
-        .map(|o| o.keys().map(String::as_str).collect())
+        .map(|o| o.keys().map(String::as_str).collect::<Vec<&str>>())
         .unwrap_or_default()
         .into_iter()
         .filter(|k| *k != "c_nonce")
