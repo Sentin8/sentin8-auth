@@ -250,16 +250,6 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Cron proxy-back target - internal JWKS key rotation (AUTH-1).
         .route("/v1/internal/keys/rotate", post(internal_keys_rotate))
-        // Delegation broker (DESIGN §4.3f): a SERVICE that must act on behalf
-        // of a user obtains a short-lived delegated token naming that user as
-        // `act.sub`. The caller proves its own workload identity with M2M; the
-        // user's authority rides in `act`. Used by flow's `agent_turn` step so
-        // a sub-agent turn runs with the workflow caller's authority instead of
-        // the flow service's.
-        .route(
-            "/v1/internal/delegated/token",
-            post(internal_delegated_token),
-        )
         // OIDC discovery + JWKS (+ RFC 8414 AS metadata alias -
         // the OID4VCI issuer cell resolves authorization_servers against
         // the RFC 8414 well-known path; same document, same issuer).
