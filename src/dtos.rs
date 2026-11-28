@@ -86,7 +86,6 @@ pub struct AppPasswordCreated {
     pub secret: String,
 }
 
-
 /// One stored app password (no hash, no secret).
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppPasswordItem {

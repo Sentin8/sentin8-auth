@@ -20,12 +20,10 @@ pub mod backchannel_logout;
 /// Bot / credential-stuffing protection on public flows.
 pub mod bot_protection;
 /// Client-Initiated Backchannel Authentication (RFC 9436 family).
-pub mod ciba;/// Attestation-based client authentication
+pub mod ciba;
+/// Attestation-based client authentication
 /// (draft-ietf-oauth-attestation-based-client-auth; DESIGN §9a.19).
 pub mod client_attestation;
-/// OID4VCI credential-response encryption (§12.2.4; DESIGN §9a.19
-/// addendum): ECDH-ES + A256GCM compact JWE production.
-pub mod jwe;
 /// Environment configuration.
 pub mod config;
 /// Consent proxy for delegated approval surfaces.
@@ -51,17 +49,23 @@ pub mod grants;
 pub mod handlers;
 /// HTTP message signatures (RFC 9421).
 pub mod http_signatures;
+/// Identifier-first sign-in - the email-only step (IDFIRST-1).
+pub mod identify;
 /// JWT-Secured Authorization Request (RFC 9101).
 pub mod jar;
 /// JWT Authorization Response Mode (JARM).
 pub mod jarm;
+/// OID4VCI credential-response encryption (§12.2.4; DESIGN §9a.19
+/// addendum): ECDH-ES + A256GCM compact JWE production.
+pub mod jwe;
 /// JWKS document building and key rotation.
 pub mod jwks;
-pub mod x5c_leaf;
 /// JWT minting and verification primitives.
 pub mod jwt;
 /// JWT introspection (RFC 7662).
 pub mod jwt_introspection;
+/// Server-rendered HTML login page for automated clients (DESIGN §9a.8).
+pub mod login_page;
 /// Multi-factor authentication (TOTP, enrollment, challenge).
 pub mod mfa;
 /// mTLS client-certificate authentication.
@@ -72,6 +76,8 @@ pub mod mtls_alias;
 pub mod native_apps;
 /// The OAuth 2.0/OIDC core engine.
 pub mod oauth;
+/// OID4VCI standard issuer surface (DESIGN §9a.7).
+pub mod oid4vci;
 /// Client overlay configuration (branding, policy knobs).
 pub mod overlays;
 /// Passkey (WebAuthn) enrollment and verification.
@@ -104,16 +110,11 @@ pub mod telemetry;
 pub mod tokens;
 /// Verifiable-credential wallet surfaces.
 pub mod wallet;
-/// OID4VCI standard issuer surface (DESIGN §9a.7).
-pub mod oid4vci;
-/// Server-rendered HTML login page for automated clients (DESIGN §9a.8).
-pub mod login_page;
-/// Identifier-first sign-in - the email-only step (IDFIRST-1).
-pub mod identify;
 /// OIDC WebFinger (RFC 7033) - Dynamic OP discovery.
 pub mod webfinger;
 /// Webhook registration and delivery.
 pub mod webhooks;
+pub mod x5c_leaf;
 
 /// Decode a JWT payload without signature verification - test helper for
 /// asserting OIDC claim shapes on minted id_tokens.

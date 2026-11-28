@@ -132,14 +132,8 @@ pub fn build_router(state: AppState) -> Router {
         // Passkey-first factor (IDFIRST-1): discoverable-ceremony sign-in
         // that creates the session active (the existing /verify pair is
         // the second factor after a password-verified pending session).
-        .route(
-            "/v1/passkey/sign-in/begin",
-            post(passkey::signin_begin),
-        )
-        .route(
-            "/v1/passkey/sign-in/finish",
-            post(passkey::signin_finish),
-        )
+        .route("/v1/passkey/sign-in/begin", post(passkey::signin_begin))
+        .route("/v1/passkey/sign-in/finish", post(passkey::signin_finish))
         .route("/v1/sign-up", post(handlers::sign_up))
         .route("/v1/sign-out", post(handlers::sign_out))
         .route("/v1/health", get(handlers::health))
@@ -256,6 +250,16 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Cron proxy-back target - internal JWKS key rotation (AUTH-1).
         .route("/v1/internal/keys/rotate", post(internal_keys_rotate))
+        // Delegation broker (DESIGN §4.3f): a SERVICE that must act on behalf
+        // of a user obtains a short-lived delegated token naming that user as
+        // `act.sub`. The caller proves its own workload identity with M2M; the
+        // user's authority rides in `act`. Used by flow's `agent_turn` step so
+        // a sub-agent turn runs with the workflow caller's authority instead of
+        // the flow service's.
+        .route(
+            "/v1/internal/delegated/token",
+            post(internal_delegated_token),
+        )
         // OIDC discovery + JWKS (+ RFC 8414 AS metadata alias -
         // the OID4VCI issuer cell resolves authorization_servers against
         // the RFC 8414 well-known path; same document, same issuer).
@@ -322,7 +326,10 @@ pub fn build_router(state: AppState) -> Router {
         // OIDC Session Management (design 9a.26): the postMessage shim +
         // the session-state verifier behind it.
         .route("/oauth/check-session", get(oauth::check_session_status))
-        .route("/oauth/check-session/iframe", get(oauth::check_session_iframe))
+        .route(
+            "/oauth/check-session/iframe",
+            get(oauth::check_session_iframe),
+        )
         // §9a.30.1 (A1): the HAIP client-attestation challenge endpoint
         // (discovery-advertised as challenge_endpoint; the draft §6.3
         // challenge endpoint - POST).
@@ -352,7 +359,10 @@ pub fn build_router(state: AppState) -> Router {
         // page displaying the verified credential's contents - the
         // OIDF suite's ExpectVerifierSuccessfulVerificationPage
         // screenshot surface (single-use verification token).
-        .route("/wallet-verifier/done", get(crate::wallet::wallet_verifier_done))
+        .route(
+            "/wallet-verifier/done",
+            get(crate::wallet::wallet_verifier_done),
+        )
         // The OID4VP request_uri surface (design 9a.27): the wallet
         // fetches the signed request object (GET, or POST + wallet_nonce).
         .route(
@@ -768,8 +778,12 @@ async fn token_no_store_middleware(
     // RFC 8705 §5 - the mTLS-alias forms (`/mtls/oauth/token`) carry the
     // same response-hygiene obligations; the suffix match covers both.
     let oauth_suffix = |p: &str| {
-        p == "/oauth/token" || p == "/oauth/introspect" || p == "/oauth/revoke" ||
-            p == "/mtls/oauth/token" || p == "/mtls/oauth/introspect" || p == "/mtls/oauth/revoke"
+        p == "/oauth/token"
+            || p == "/oauth/introspect"
+            || p == "/oauth/revoke"
+            || p == "/mtls/oauth/token"
+            || p == "/mtls/oauth/introspect"
+            || p == "/mtls/oauth/revoke"
     };
     if oauth_suffix(&path) {
         let (mut parts, body) = resp.into_parts();

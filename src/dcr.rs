@@ -632,7 +632,10 @@ pub async fn register(
     // but M2M clients (client_credentials only) don't need redirect URIs.
     let is_m2m_only = is_m2m_only_grants(&req.grant_types);
     if req.redirect_uris.is_empty() && !is_m2m_only {
-        return Err(DcrError(StatusCode::BAD_REQUEST, "invalid_redirect_uri: redirect_uris is required".into(),));
+        return Err(DcrError(
+            StatusCode::BAD_REQUEST,
+            "invalid_redirect_uri: redirect_uris is required".into(),
+        ));
     }
     // RFC 7591 §2 / RFC 6749 §3.2 - a redirect_uri must not contain a
     // fragment (the query is fine; the fragment can never reach a server).
@@ -644,7 +647,10 @@ pub async fn register(
         .chain(req.post_logout_redirect_uris.iter())
         .find(|u| u.contains('#'))
     {
-        return Err(DcrError(StatusCode::BAD_REQUEST, format!("invalid_redirect_uri: fragment not allowed: {bad}"),));
+        return Err(DcrError(
+            StatusCode::BAD_REQUEST,
+            format!("invalid_redirect_uri: fragment not allowed: {bad}"),
+        ));
     }
 
     // OIDC 3rd-Party-Initiated Login (design 9a.26): when the client
@@ -664,42 +670,51 @@ pub async fn register(
     // whose document lists EVERY registered redirect_uri (the suite's
     // oidcc-registration-sector-bad negative sends an unreachable/bad
     // sector URI and expects 400 invalid_client_metadata).
-    if let Some(sector) = req.sector_identifier_uri.as_deref().filter(|s| !s.trim().is_empty()) {
+    if let Some(sector) = req
+        .sector_identifier_uri
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         let bad = if !sector.starts_with("https://") {
             Some("sector_identifier_uri must be https".to_string())
         } else {
-            match tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                async {
-                    reqwest::Client::builder()
-                        .timeout(std::time::Duration::from_secs(8))
-                        .build()
-                        .ok()?
-                        .get(sector)
-                        .send()
-                        .await
-                        .ok()?
-                        .error_for_status()
-                        .ok()?
-                        .text()
-                        .await
-                        .ok()
-                },
-            )
+            match tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                reqwest::Client::builder()
+                    .timeout(std::time::Duration::from_secs(8))
+                    .build()
+                    .ok()?
+                    .get(sector)
+                    .send()
+                    .await
+                    .ok()?
+                    .error_for_status()
+                    .ok()?
+                    .text()
+                    .await
+                    .ok()
+            })
             .await
             .ok()
             .flatten()
             {
                 Some(doc) => {
-                    let listed: serde_json::Value = serde_json::from_str(&doc).ok().unwrap_or_default();
+                    let listed: serde_json::Value =
+                        serde_json::from_str(&doc).ok().unwrap_or_default();
                     let members: Vec<String> = listed
                         .get("redirect_uris")
                         .and_then(|v| v.as_array())
-                        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str().map(str::to_string))
+                                .collect()
+                        })
                         .or_else(|| serde_json::from_str::<Vec<String>>(&doc).ok())
                         .unwrap_or_default();
                     if req.redirect_uris.iter().any(|u| !members.contains(u)) {
-                        Some("not all redirect_uris are registered in the sector document".to_string())
+                        Some(
+                            "not all redirect_uris are registered in the sector document"
+                                .to_string(),
+                        )
                     } else {
                         None
                     }
@@ -733,7 +748,8 @@ pub async fn register(
             &client_name,
             &platform_scopes(req.scope.as_deref()),
         )
-        .await.map_err(|(s, m)| DcrError(s, m))?;
+        .await
+        .map_err(|(s, m)| DcrError(s, m))?;
     }
 
     // Determine auth method - default to client_secret_basic for confidential clients.
@@ -871,13 +887,17 @@ pub async fn register(
         req.backchannel_client_notification_endpoint.as_deref(),
         &req.post_logout_redirect_uris,
         req.initiate_login_uri.as_deref().filter(|u| !u.is_empty()),
-        req.backchannel_logout_uri.as_deref().filter(|u| !u.is_empty()),
+        req.backchannel_logout_uri
+            .as_deref()
+            .filter(|u| !u.is_empty()),
         // OIDC Back-Channel Logout §2.2 - the sid-required demand.
         req.backchannel_logout_session_required.unwrap_or(false),
         // OIDC Front-Channel Logout (§2, design §9a.28) - https required,
         // no query components (FCL §2: the OP rejects a logout URI with
         // a query string at registration).
-        req.frontchannel_logout_uri.as_deref().filter(|u| !u.is_empty()),
+        req.frontchannel_logout_uri
+            .as_deref()
+            .filter(|u| !u.is_empty()),
         req.frontchannel_logout_session_required.unwrap_or(false),
         // The registered DPoP sender-binding posture (DESIGN 9a.22
         // DPoPRS-2) - the cross-cell registration.

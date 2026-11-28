@@ -34,8 +34,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::dtos::{
-    CredentialIssuedResponse, CredentialOfferResponse, StatusListDocument,
-    WalletAuthorizeResponse, WalletMetadata,
+    CredentialIssuedResponse, CredentialOfferResponse, StatusListDocument, WalletAuthorizeResponse,
+    WalletMetadata,
 };
 use crate::handlers::AppState;
 use crate::oauth::resolve_issuer;
@@ -206,14 +206,7 @@ pub async fn wallet_authorize(
     // `request_uri`) emits the SAME homogeneous query - the suite's
     // CheckDCQLQueryCredentialFormatMatchesTestConfiguration aborts when
     // the object's dcql mixes formats against the variant.
-    create_verifier_request(
-        state,
-        headers,
-        q.client_id,
-        q.redirect_uri,
-        q.format,
-    )
-    .await
+    create_verifier_request(state, headers, q.client_id, q.redirect_uri, q.format).await
 }
 
 /// The verifier request's `client_metadata` (OID4VP-1final 5.5 +
@@ -270,9 +263,7 @@ fn verifier_client_metadata(enc_jwk: serde_json::Value) -> serde_json::Value {
 ///
 /// # Errors
 /// Never in practice; the Result keeps the caller's signature stable.
-fn verifier_dcql_entries(
-    credential_format: Option<&str>,
-) -> Result<serde_json::Value, String> {
+fn verifier_dcql_entries(credential_format: Option<&str>) -> Result<serde_json::Value, String> {
     match credential_format.map(str::trim).filter(|f| !f.is_empty()) {
         Some("iso_mdl") => Ok(serde_json::json!({
             "credentials": [
@@ -307,7 +298,9 @@ fn verifier_dcql_entries(
         })),
         // Unknown pins are a caller defect: fail loudly rather than
         // silently serving a query the seat's format check will abort.
-        Some(other) => Err(format!("unsupported credential format pin '{other}' (iso_mdl | sd_jwt_vc)")),
+        Some(other) => Err(format!(
+            "unsupported credential format pin '{other}' (iso_mdl | sd_jwt_vc)"
+        )),
         None => Ok(serde_json::json!({
             "credentials": [
                 {
@@ -398,10 +391,7 @@ fn verify_sd_jwt_dcql_satisfaction(
         }
         // meta.vct_values: the presentation's vct MUST be among them
         // (OID4VP-1final §6.1.1 - the sd-jwt VC type identifier).
-        if let Some(vcts) = entry
-            .pointer("/meta/vct_values")
-            .and_then(|v| v.as_array())
-        {
+        if let Some(vcts) = entry.pointer("/meta/vct_values").and_then(|v| v.as_array()) {
             let allowed: Vec<&str> = vcts.iter().filter_map(|v| v.as_str()).collect();
             if !allowed.is_empty() && !allowed.iter().any(|v| *v == presented_vct) {
                 return Err((
@@ -455,7 +445,8 @@ fn verify_sd_jwt_dcql_satisfaction(
     }
     Err((
         StatusCode::UNAUTHORIZED,
-        "the request's dcql queries no dc+sd-jwt credential - the presentation cannot satisfy it".to_string(),
+        "the request's dcql queries no dc+sd-jwt credential - the presentation cannot satisfy it"
+            .to_string(),
     ))
 }
 
@@ -566,14 +557,24 @@ async fn create_verifier_request(
     // key (the same key the issuance leaf cert wraps; the seed minted
     // the leaf ON that key) - the signature is verifiable against x5c[0]
     // directly.
-    let x509_client_id = chain.as_ref().and_then(|c| c.first()).map(|leaf_b64| {
-        use base64::Engine as _;
-        use sha2::{Digest, Sha256};
-        base64::engine::general_purpose::STANDARD
-            .decode(leaf_b64)
-            .ok()
-            .map(|der| format!("x509_hash:{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(der.as_slice()))))
-    }).flatten();
+    let x509_client_id = chain
+        .as_ref()
+        .and_then(|c| c.first())
+        .map(|leaf_b64| {
+            use base64::Engine as _;
+            use sha2::{Digest, Sha256};
+            base64::engine::general_purpose::STANDARD
+                .decode(leaf_b64)
+                .ok()
+                .map(|der| {
+                    format!(
+                        "x509_hash:{}",
+                        base64::engine::general_purpose::URL_SAFE_NO_PAD
+                            .encode(Sha256::digest(der.as_slice()))
+                    )
+                })
+        })
+        .flatten();
     let client_id_final = match x509_client_id {
         Some(h) => h,
         None => format!("{issuer}/oauth/vp/response"), // the redirect_uri fallback (plain plan)
@@ -583,7 +584,10 @@ async fn create_verifier_request(
     // The response JWE keys: the VERIFIER's ephemeral enc keypair -
     // generated PER REQUEST (the suite's key-reuse FAILURE under HAIP).
     let (enc_pub_jwk, enc_priv_pem) = generate_ephemeral_enc_keypair()?;
-    if let Some(keys) = request.pointer_mut("/client_metadata/jwks/keys").and_then(|k| k.as_array_mut()) {
+    if let Some(keys) = request
+        .pointer_mut("/client_metadata/jwks/keys")
+        .and_then(|k| k.as_array_mut())
+    {
         keys.push(enc_pub_jwk.clone());
     }
 
@@ -596,7 +600,12 @@ async fn create_verifier_request(
         "oauth-authz-req+jwt",
         chain.as_deref(),
     )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("request object signing: {e}")))?;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("request object signing: {e}"),
+        )
+    })?;
 
     // Store the pending request (request_id-keyed; the wallet's VP token
     // cites the NONCE which maps back here). Everything the response
@@ -656,7 +665,12 @@ async fn create_verifier_request(
     }
     // The enc key's kid → pending alias (the DIRECT POST.JWT response
     // resolves ITS key + request by the JWE envelope's kid claim).
-    let _ = enc_alias(&conn, enc_pub_jwk["kid"].as_str().unwrap_or_default(), &pending).await;
+    let _ = enc_alias(
+        &conn,
+        enc_pub_jwk["kid"].as_str().unwrap_or_default(),
+        &pending,
+    )
+    .await;
 
     Ok(Json(WalletAuthorizeResponse {
         nonce: nonce.clone(),
@@ -683,8 +697,7 @@ async fn create_verifier_request(
 /// (ECDH-ES / P-256): the public JWK rides `client_metadata.jwks`, the
 /// private PEM persists in the pending request (the response's JWE
 /// decrypts on arrival).
-fn generate_ephemeral_enc_keypair(
-) -> Result<(serde_json::Value, String), (StatusCode, String)> {
+fn generate_ephemeral_enc_keypair() -> Result<(serde_json::Value, String), (StatusCode, String)> {
     use base64::Engine as _;
     use p256::ecdsa::SigningKey;
     use p256::elliptic_curve::pkcs8::EncodePrivateKey;
@@ -692,7 +705,12 @@ fn generate_ephemeral_enc_keypair(
     let signing = SigningKey::from(&secret);
     let priv_pem = signing
         .to_pkcs8_pem(p256::pkcs8::LineEnding::LF)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("ephemeral key PEM: {e}")))?
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("ephemeral key PEM: {e}"),
+            )
+        })?
         .to_string();
     let vk = p256::ecdsa::VerifyingKey::from(&signing);
     let point = vk.to_encoded_point(false);
@@ -712,7 +730,6 @@ fn generate_ephemeral_enc_keypair(
     });
     Ok((pub_jwk, priv_pem.to_string()))
 }
-
 
 /// `GET /oauth/vp/request/{request_id}` - the wallet's request_uri
 /// fetch (design §9a.27): serve the SIGNED request object (the same
@@ -760,7 +777,10 @@ pub async fn vp_request_object(
         ));
     };
     let mut pending: serde_json::Value = serde_json::from_str(&pending).map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("pending decode: {e}"))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("pending decode: {e}"),
+        )
     })?;
 
     // The request's CLAIMS: read from the pending payload's stored
@@ -843,10 +863,18 @@ pub async fn vp_request_object(
         "oauth-authz-req+jwt",
         chain.as_deref(),
     )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("request object signing: {e}")))?;
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("request object signing: {e}"),
+        )
+    })?;
     Ok((
         StatusCode::OK,
-        [(axum::http::header::CONTENT_TYPE, "application/oauth-authz-req+jwt")],
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/oauth-authz-req+jwt",
+        )],
         object,
     )
         .into_response())
@@ -1012,12 +1040,18 @@ async fn vp_response_inner(
     // cells present one entry, and the KB verification consumes the
     // compact form (DESIGN §9a.27).
     let vp_token_compact = sdjwt_compact_of(&vp_token).ok_or_else(|| {
-        (StatusCode::BAD_REQUEST, "presentation carries no KB nonce".to_string())
+        (
+            StatusCode::BAD_REQUEST,
+            "presentation carries no KB nonce".to_string(),
+        )
     })?;
     // The presentation's FIRST nonce: the KB's `nonce` claims the
     // request; the request is looked up BY that nonce (single-use).
     let kb_nonce = kb_nonce_of(&vp_token_compact).ok_or_else(|| {
-        (StatusCode::BAD_REQUEST, "presentation carries no KB nonce".to_string())
+        (
+            StatusCode::BAD_REQUEST,
+            "presentation carries no KB nonce".to_string(),
+        )
     })?;
     let conn = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
         .await
@@ -1095,7 +1129,9 @@ async fn vp_response_inner(
                 let uri = st.pointer("/status_list/uri").and_then(|v| v.as_str());
                 let idx = st.pointer("/status_list/idx").and_then(|v| v.as_u64());
                 match (uri, idx) {
-                    (Some(u), Some(i)) => Some(fetch_status_bit(&state.config.valkey_url, u, i as u32).await),
+                    (Some(u), Some(i)) => {
+                        Some(fetch_status_bit(&state.config.valkey_url, u, i as u32).await)
+                    }
                     _ => None,
                 }
             }
@@ -1119,7 +1155,10 @@ async fn vp_response_inner(
 
     // Trusted issuer match (defense in depth).
     if !trusted.iter().any(|(iss, _)| iss == &verified.issuer) {
-        return Err((StatusCode::FORBIDDEN, format!("credential issuer '{}' is not trusted", verified.issuer)));
+        return Err((
+            StatusCode::FORBIDDEN,
+            format!("credential issuer '{}' is not trusted", verified.issuer),
+        ));
     }
 
     // DCQL satisfaction (OID4VP-1final §6.4, design §9a.27): the
@@ -1130,10 +1169,9 @@ async fn vp_response_inner(
     // `wrong-vct` negative module proves the gap when this is skipped: a
     // credential whose vct is not the requested one would otherwise be
     // accepted).
-    let request_dcql = verifier_dcql_entries(
-        pending.get("credential_format").and_then(|v| v.as_str()),
-    )
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let request_dcql =
+        verifier_dcql_entries(pending.get("credential_format").and_then(|v| v.as_str()))
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     verify_sd_jwt_dcql_satisfaction(&request_dcql, &verified.claims)?;
 
     // LoA + user find-or-create (the OLD verified surface kept).
@@ -1185,16 +1223,16 @@ async fn vp_response_inner(
     let _ = sess_tx.commit().await;
     let code = Uuid::new_v4().to_string();
     let code_data = serde_json::json!({
-           "client_id": pending.get("oauth_client_id"),
-           "redirect_uri": pending.get("oauth_redirect_uri"),
-           "scope": "openid profile email",
-           "user_id": user.id.to_string(),
-           "env_id": pending_env.to_string(),
-           "acr": acr.clone(),
-           "amr": amr,
-           "nonce": pending.get("nonce"),
-           "auth_time": chrono::Utc::now().timestamp(),
-       });
+        "client_id": pending.get("oauth_client_id"),
+        "redirect_uri": pending.get("oauth_redirect_uri"),
+        "scope": "openid profile email",
+        "user_id": user.id.to_string(),
+        "env_id": pending_env.to_string(),
+        "acr": acr.clone(),
+        "amr": amr,
+        "nonce": pending.get("nonce"),
+        "auth_time": chrono::Utc::now().timestamp(),
+    });
     let _: Result<(), _> = conn
         .set_ex(format!("auth:code:{code}"), code_data.to_string(), 600)
         .await;
@@ -1275,10 +1313,17 @@ async fn handle_mdoc_vp_response(
     if !trimmed.starts_with('{') {
         return Ok(None); // the sd-jwt compact form
     }
-    let parsed: serde_json::Value = serde_json::from_str(trimmed)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("vp_token object parse: {e}")))?;
+    let parsed: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("vp_token object parse: {e}"),
+        )
+    })?;
     let Some(obj) = parsed.as_object() else {
-        return Err((StatusCode::BAD_REQUEST, "vp_token must be an object or a string".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "vp_token must be an object or a string".into(),
+        ));
     };
     if obj.is_empty() {
         return Err((
@@ -1325,7 +1370,11 @@ async fn handle_mdoc_vp_response(
                 .get("x-state")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string)
-                .or_else(|| obj.get("_state").and_then(|v| v.as_str()).map(str::to_string))
+                .or_else(|| {
+                    obj.get("_state")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string)
+                })
                 .ok_or((
                     StatusCode::BAD_REQUEST,
                     "the mdoc presentation carries no state".into(),
@@ -1359,7 +1408,12 @@ async fn handle_mdoc_vp_response(
     let pending_env: Uuid = pending
         .get("env_id")
         .and_then(|s| Uuid::parse_str(s.as_str().unwrap_or("")).ok())
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "pending request missing env".into()))?;
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                "pending request missing env".into(),
+            )
+        })?;
     // The request's DCQL format pin (the same table the creator and the
     // served object use - design §9a.27): the mdoc branch's query
     // enforcement reads it.
@@ -1404,7 +1458,10 @@ async fn handle_mdoc_vp_response(
         .and_then(|v| v.as_str())
         .unwrap_or_default()
         .to_string();
-    let response_uri = format!("{}/oauth/vp/response", resolve_issuer(&state.config, headers));
+    let response_uri = format!(
+        "{}/oauth/vp/response",
+        resolve_issuer(&state.config, headers)
+    );
     let enc_thumbprint: Option<[u8; 32]> = pending
         .get("enc_pub_jwk")
         .filter(|j| !j.is_null())
@@ -1422,14 +1479,24 @@ async fn handle_mdoc_vp_response(
     let mut mdoc_issuer: Option<String> = None;
     for (_cred_id, arr) in obj.iter() {
         let Some(entries) = arr.as_array() else {
-            return Err((StatusCode::BAD_REQUEST, "vp_token values must be arrays".into()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "vp_token values must be arrays".into(),
+            ));
         };
         for entry in entries {
             let Some(b64) = entry.as_str() else {
-                return Err((StatusCode::BAD_REQUEST, "vp_token array entries must be strings".into()));
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "vp_token array entries must be strings".into(),
+                ));
             };
-            let docs = sentin8::mdoc::device_response::parse_device_response(b64)
-                .map_err(|e| (StatusCode::BAD_REQUEST, format!("device response parse: {e}")))?;
+            let docs = sentin8::mdoc::device_response::parse_device_response(b64).map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("device response parse: {e}"),
+                )
+            })?;
             for doc in docs {
                 // The MSO verify: the issuerAuth COSE_Sign1 signature
                 // against the x5chain leaf + the disclosed-item digest
@@ -1439,9 +1506,8 @@ async fn handle_mdoc_vp_response(
                 // the self-consistency fallback).
                 sentin8::mdoc::verify_mso_document(&doc, &transcript, &trusted_mdoc_ds)
                     .map_err(|e| (StatusCode::UNAUTHORIZED, format!("mdoc verification: {e}")))?;
-                let claims =
-                    sentin8::mdoc::device_response::disclosed_claims(&doc.issuer_signed)
-                        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+                let claims = sentin8::mdoc::device_response::disclosed_claims(&doc.issuer_signed)
+                    .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
                 for (namespace, item) in claims {
                     disclosed.push((
                         namespace,
@@ -1456,10 +1522,8 @@ async fn handle_mdoc_vp_response(
                 // the query, so an unrequested doctype is a REJECT (a
                 // cryptographically valid document answering a DIFFERENT
                 // query is not an acceptance).
-                let request_dcql = verifier_dcql_entries(
-                    resolved_format.as_deref(),
-                )
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                let request_dcql = verifier_dcql_entries(resolved_format.as_deref())
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
                 let requested_doctypes: Vec<&str> = request_dcql
                     .get("credentials")
                     .and_then(|c| c.as_array())
@@ -1467,8 +1531,7 @@ async fn handle_mdoc_vp_response(
                         entries
                             .iter()
                             .filter(|entry| {
-                                entry.get("format").and_then(|f| f.as_str())
-                                    == Some("mso_mdoc")
+                                entry.get("format").and_then(|f| f.as_str()) == Some("mso_mdoc")
                             })
                             .filter_map(|entry| {
                                 entry
@@ -1507,14 +1570,14 @@ async fn handle_mdoc_vp_response(
     // revocation state cannot be relied on - never silently accepted).
     // The ref extraction runs SYNC (a plain loop - the closure's
     // lifetime variance stays inside the async route's bounds).
-    let mut mdoc_status_ref: Option<sentin8::mdoc::device_response::StatusReference> =
-        None;
+    let mut mdoc_status_ref: Option<sentin8::mdoc::device_response::StatusReference> = None;
     for entries in obj.values() {
-        let Some(arr) = entries.as_array() else { continue };
+        let Some(arr) = entries.as_array() else {
+            continue;
+        };
         for entry in arr {
             let Some(b64) = entry.as_str() else { continue };
-            let Ok(docs) = sentin8::mdoc::device_response::parse_device_response(b64)
-            else {
+            let Ok(docs) = sentin8::mdoc::device_response::parse_device_response(b64) else {
                 continue;
             };
             for doc in docs {
@@ -1531,17 +1594,13 @@ async fn handle_mdoc_vp_response(
         // membership in the served list (present = revoked).
         let revoked = if status_ref.mechanism == "identifier_list" {
             match status_ref.identifier.as_deref() {
-                Some(id) => check_identifier_list(
-                    &state.config.valkey_url,
-                    &status_ref.uri,
-                    id,
-                )
-                .await,
+                Some(id) => {
+                    check_identifier_list(&state.config.valkey_url, &status_ref.uri, id).await
+                }
                 None => Err("the identifier-list status carries no id".to_string()),
             }
         } else {
-            fetch_status_bit(&state.config.valkey_url, &status_ref.uri, status_ref.idx)
-                .await
+            fetch_status_bit(&state.config.valkey_url, &status_ref.uri, status_ref.idx).await
         };
         match revoked {
             Ok(false) => {}
@@ -1702,20 +1761,18 @@ pub async fn wallet_verifier_done(
     let not_found = || {
         (
             StatusCode::NOT_FOUND,
-            axum::response::Html(render_verifier_done_html(
-                &issuer,
-                None,
-            )),
+            axum::response::Html(render_verifier_done_html(&issuer, None)),
         )
             .into_response()
     };
     if token.is_empty() {
         return not_found();
     }
-    let conn = match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
-        Ok(c) => c,
-        Err(_) => return not_found(),
-    };
+    let conn =
+        match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
+            Ok(c) => c,
+            Err(_) => return not_found(),
+        };
     // Single-use: GETDEL consumes the row so a replay cannot re-show the
     // credential contents.
     let row: Option<String> = {
@@ -1724,7 +1781,8 @@ pub async fn wallet_verifier_done(
             .await
             .unwrap_or(None)
     };
-    let facts: Option<serde_json::Value> = row.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
+    let facts: Option<serde_json::Value> =
+        row.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
     match facts {
         Some(f) => (
             StatusCode::OK,
@@ -1847,7 +1905,10 @@ async fn decrypt_vp_jwe(
     // request alias is auth:vp:jwekid:{kid}.
     use base64::Engine as _;
     let (b64header, _rest) = envelope.split_once('.').ok_or_else(|| {
-        (StatusCode::BAD_REQUEST, "jwe envelope malformed".to_string())
+        (
+            StatusCode::BAD_REQUEST,
+            "jwe envelope malformed".to_string(),
+        )
     })?;
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(b64header)
@@ -1873,7 +1934,10 @@ async fn decrypt_vp_jwe(
         return Err((StatusCode::BAD_REQUEST, "jwe kid unknown".into()));
     };
     let pending: serde_json::Value = serde_json::from_str(&pending).map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, format!("pending decode: {e}"))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("pending decode: {e}"),
+        )
     })?;
     let priv_pem = pending
         .get("enc_priv_pem")
@@ -1906,9 +1970,7 @@ async fn decrypt_vp_jwe(
     // KB/branch paths use). The mdoc branch takes the pending VALUE
     // (no re-read); the sd-jwt branch still re-resolves by the nonce,
     // so the nonce alias clearing happens there - keep it registered.
-    let _: Result<(), _> = conn
-        .del(format!("auth:vp:jwekid:{kid}"))
-        .await;
+    let _: Result<(), _> = conn.del(format!("auth:vp:jwekid:{kid}")).await;
     let vp_token = claims
         .get("vp_token")
         .map(|vp| match vp {
@@ -1921,9 +1983,17 @@ async fn decrypt_vp_jwe(
                 .map_err(|e| (StatusCode::BAD_REQUEST, format!("vp_token encode: {e}"))),
             // The single-token form (the legacy presentation flow).
             serde_json::Value::String(s) => Ok(s.clone()),
-            _ => Err((StatusCode::BAD_REQUEST, "jwe payload vp_token missing".into())),
+            _ => Err((
+                StatusCode::BAD_REQUEST,
+                "jwe payload vp_token missing".into(),
+            )),
         })
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "jwe payload vp_token missing".into()))?;
+        .ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                "jwe payload vp_token missing".into(),
+            )
+        })?;
     Ok(DecryptedVpToken {
         vp_token: vp_token?,
         pending,
@@ -1979,11 +2049,7 @@ fn sdjwt_compact_of(vp_token: &str) -> Option<String> {
 
 /// The ephemeral enc key's kid → pending alias (the encrypted response's
 /// envelope carries the kid; the decrypt resolves the key + request).
-async fn enc_alias(
-    conn: &glide::GlideClient,
-    kid: &str,
-    pending_payload: &serde_json::Value,
-) {
+async fn enc_alias(conn: &glide::GlideClient, kid: &str, pending_payload: &serde_json::Value) {
     if kid.is_empty() {
         return;
     }
@@ -1996,7 +2062,6 @@ async fn enc_alias(
         )
         .await;
 }
-
 
 struct WalletUser {
     id: Uuid,
@@ -2185,8 +2250,7 @@ async fn check_identifier_list(
 fn identifier_list_contains(body: &[u8], target: &[u8]) -> Result<bool, String> {
     use base64::Engine as _;
     use ciborium::value::Value;
-    let v: Value =
-        ciborium::from_reader(body).map_err(|e| format!("identifier list cbor: {e}"))?;
+    let v: Value = ciborium::from_reader(body).map_err(|e| format!("identifier list cbor: {e}"))?;
     // Tag18(COSE_Sign1 bytes) or the bare 4-element array.
     let sign1 = match &v {
         Value::Tag(18, inner) => {
@@ -2207,7 +2271,9 @@ fn identifier_list_contains(body: &[u8], target: &[u8]) -> Result<bool, String> 
         .ok_or("the identifier list carries no payload")?;
     let claims: Value = ciborium::from_reader(payload.as_slice())
         .map_err(|e| format!("identifier list claims: {e}"))?;
-    let pairs = claims.as_map().ok_or("the identifier list payload is not a map")?;
+    let pairs = claims
+        .as_map()
+        .ok_or("the identifier list payload is not a map")?;
     let node = pairs
         .iter()
         .find(|(k, _)| {
@@ -2274,9 +2340,8 @@ fn cwt_status_list_doc(body: &[u8]) -> Result<serde_json::Value, String> {
         .get(2)
         .and_then(|p| p.as_bytes())
         .ok_or("the CWT Sign1 carries no payload")?;
-    let claims =
-        ciborium::from_reader::<Value, _>(payload.as_slice())
-            .map_err(|_| "the CWT payload does not decode")?;
+    let claims = ciborium::from_reader::<Value, _>(payload.as_slice())
+        .map_err(|_| "the CWT payload does not decode")?;
     let pairs = claims.as_map().ok_or("the CWT payload is not a map")?;
     // Claim 65534 = the status list (the suite's
     // CwtStatusListTokenBuilder claims map: {2: sub, 4: exp, 6: iat,
@@ -2286,7 +2351,9 @@ fn cwt_status_list_doc(body: &[u8]) -> Result<serde_json::Value, String> {
         .iter()
         .find(|(k, _)| {
             k.as_text() == Some("status_list")
-                || k.as_tag().map(|(n, _)| n == 65534 || n == 65533).unwrap_or(false)
+                || k.as_tag()
+                    .map(|(n, _)| n == 65534 || n == 65533)
+                    .unwrap_or(false)
                 || k.as_integer()
                     .map(|i| {
                         let n: i128 = i.into();
@@ -2350,7 +2417,10 @@ pub async fn fetch_status_bit(valkey_url: &str, uri: &str, entry: u32) -> Result
     // `lst`; Status List 2021 (RFC 9393) uses `list`. Accept both. The
     // `bits` member (the OTSL multi-bit status) defaults to 1 (the
     // single-bit 2021 form).
-    let sl = doc.pointer("/status_list").cloned().unwrap_or(serde_json::Value::Null);
+    let sl = doc
+        .pointer("/status_list")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
     let lst = sl
         .get("lst")
         .or_else(|| sl.get("list"))
@@ -2361,7 +2431,9 @@ pub async fn fetch_status_bit(valkey_url: &str, uri: &str, entry: u32) -> Result
     let revoked = crate::sd_jwt::status_list_bit(&lst, bits, entry)?;
     if let Ok(conn) = sentin8::middleware::valkey_client(valkey_url, "sentin8:auth").await {
         use glide::AsyncCommands as _;
-        let _: Result<(), _> = conn.set_ex(&cache_key, format!("{bits}:{lst}"), 300u64).await;
+        let _: Result<(), _> = conn
+            .set_ex(&cache_key, format!("{bits}:{lst}"), 300u64)
+            .await;
     }
     Ok(revoked)
 }
@@ -2710,10 +2782,7 @@ pub async fn credential_status(
                     .await
                     {
                         Err(e) => {
-                            return (
-                                StatusCode::INTERNAL_SERVER_ERROR,
-                                e.to_string(),
-                            )
+                            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
                                 .into_response();
                         }
                         Ok(rows) => {
@@ -2723,8 +2792,7 @@ pub async fn credential_status(
                             // slot). Non-members stay VALID (0).
                             let mut entries: Vec<(u8, u32)> = Vec::new();
                             for r in &rows {
-                                let st: String =
-                                    r.try_get("status").unwrap_or_default();
+                                let st: String = r.try_get("status").unwrap_or_default();
                                 if st == "revoked" {
                                     let si: i32 = r.try_get("sidx").unwrap_or(0);
                                     entries.push((1, si.max(0) as u32));
@@ -2770,7 +2838,11 @@ pub async fn credential_status(
         },
     });
     let Some(jwk_hdr) = status_list_signing_jwk(&state) else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "no signing key".to_string()).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "no signing key".to_string(),
+        )
+            .into_response();
     };
     // HAIP (§9a.19): the env profile's issuance leaf/chain (PEM) is the
     // status-list JWS's x5c when seeded; else the key's self-issued cert.
@@ -2786,10 +2858,11 @@ pub async fn credential_status(
     let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
     let profile_chain_x5c = match pem_profile_to_x5c(&profile) {
         Some(chain) if !chain.is_empty() => {
-            let leaf_bound = crate::x5c_leaf::leaf_ec_point_b64(&chain.first().cloned().unwrap_or_default())
-                .ok()
-                .map(|point| state.keys.binds_leaf_point(&point))
-                .unwrap_or(false);
+            let leaf_bound =
+                crate::x5c_leaf::leaf_ec_point_b64(&chain.first().cloned().unwrap_or_default())
+                    .ok()
+                    .map(|point| state.keys.binds_leaf_point(&point))
+                    .unwrap_or(false);
             if leaf_bound {
                 Some(chain)
             } else {
@@ -2834,12 +2907,13 @@ pub async fn credential_status(
     let cwt_x5c = profile_chain_x5c
         .as_ref()
         .and_then(|chain| {
-            let sibling = (crate::x5c_leaf::leaf_ec_point_b64(&chain[0]).ok()
+            let sibling = (crate::x5c_leaf::leaf_ec_point_b64(&chain[0])
+                .ok()
                 .map(|leaf| state.keys.binds_leaf_point(&leaf))
                 .unwrap_or(false))
-                .then(|| chain.get(1))
-                .flatten()
-                .cloned();
+            .then(|| chain.get(1))
+            .flatten()
+            .cloned();
             sibling
         })
         .map(|cert| {
@@ -2854,11 +2928,25 @@ pub async fn credential_status(
             }
         })
         .or_else(|| profile_chain_x5c.clone());
-    let token = crate::jwks::SigningKeys::status_list_jwt(&state.keys, &claims, &jwk_hdr, chain_x5c.as_deref())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("{e} - the status-list token was not minted")))
-        .unwrap_or_default();
+    let token = crate::jwks::SigningKeys::status_list_jwt(
+        &state.keys,
+        &claims,
+        &jwk_hdr,
+        chain_x5c.as_deref(),
+    )
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("{e} - the status-list token was not minted"),
+        )
+    })
+    .unwrap_or_default();
     if token.is_empty() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "the status-list token was not minted".to_string()).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the status-list token was not minted".to_string(),
+        )
+            .into_response();
     }
     // THE DUAL REVOCATION FORM: the mdoc path (ISO/IEC 18013-5 12.3.6.3)
     // requests the CWT (Accept: application/statuslist+cwt, FetchMdocRevo
@@ -2907,21 +2995,24 @@ pub async fn credential_status(
         ) {
             Ok(c) => c,
             Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("cwt mint: {e}"),
-                )
+                return (StatusCode::INTERNAL_SERVER_ERROR, format!("cwt mint: {e}"))
                     .into_response()
             }
         };
         (
-            [(axum::http::header::CONTENT_TYPE, "application/statuslist+cwt")],
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "application/statuslist+cwt",
+            )],
             cwt,
         )
             .into_response()
     } else {
         (
-            [(axum::http::header::CONTENT_TYPE, "application/statuslist+jwt")],
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "application/statuslist+jwt",
+            )],
             token,
         )
             .into_response()
@@ -2950,20 +3041,18 @@ pub async fn credential_status(
     security(),
     tag = "wallet",
 )]
-pub async fn issuance_crl(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+pub async fn issuance_crl(State(state): State<AppState>, headers: HeaderMap) -> Response {
     use base64::Engine as _;
     let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
     let crl_b64 = profile.issuance_crl_der_b64;
     if crl_b64.trim().is_empty() {
-        return (StatusCode::NOT_FOUND, "the env profile carries no issuance CRL".to_string())
+        return (
+            StatusCode::NOT_FOUND,
+            "the env profile carries no issuance CRL".to_string(),
+        )
             .into_response();
     }
-    match base64::engine::general_purpose::STANDARD
-        .decode(crl_b64.trim())
-    {
+    match base64::engine::general_purpose::STANDARD.decode(crl_b64.trim()) {
         Ok(der) if !der.is_empty() => (
             [
                 (axum::http::header::CONTENT_TYPE, "application/pkix-crl"),
@@ -3001,10 +3090,7 @@ pub async fn issuance_crl(
     security(),
     tag = "wallet",
 )]
-pub async fn key_crl(
-    State(state): State<AppState>,
-    Path(kid): Path<String>,
-) -> Response {
+pub async fn key_crl(State(state): State<AppState>, Path(kid): Path<String>) -> Response {
     match state.keys.crl_for_kid(&kid) {
         Ok(der) => (
             [
@@ -3021,9 +3107,7 @@ pub async fn key_crl(
 /// The ACTIVE ES256 (or RS256) key's PUBLIC JWK (the `jwk` header member
 /// of the status-list token - the verifier needs the key discoverable
 /// from the token itself).
-fn status_list_signing_jwk(
-    state: &AppState,
-) -> Option<serde_json::Value> {
+fn status_list_signing_jwk(state: &AppState) -> Option<serde_json::Value> {
     let jwks = crate::jwks::JwksResponse::from_keys(&state.keys);
     let want_alg = crate::jwks::active_signing_alg();
     let pick = |alg: &str| jwks.keys.iter().find(|j| j.alg == alg);
@@ -3146,9 +3230,7 @@ pub async fn signature_request(
 /// issuance leaf + chain PEMs: `[leaf, intermediate...]` in the order the
 /// JWS x5c header expects (leaf first). `None` when the profile carries
 /// no issuance material (the plain jwk-header form).
-pub(crate) fn pem_profile_to_x5c(
-    profile: &crate::oauth::SecurityProfile,
-) -> Option<Vec<String>> {
+pub(crate) fn pem_profile_to_x5c(profile: &crate::oauth::SecurityProfile) -> Option<Vec<String>> {
     use base64::Engine as _;
     let parse = |pem: &str| -> Option<String> {
         let body = pem
@@ -3166,7 +3248,10 @@ pub(crate) fn pem_profile_to_x5c(
     let leaf = parse(&profile.issuance_leaf_pem)?;
     // The chain member is optional; the leaf is the requirement.
     let mut chain = vec![leaf];
-    for block in profile.issuance_chain_pem.split("-----BEGIN CERTIFICATE-----") {
+    for block in profile
+        .issuance_chain_pem
+        .split("-----BEGIN CERTIFICATE-----")
+    {
         if let Some(rest) = block.split("-----END CERTIFICATE-----").next() {
             let cleaned: String = rest.replace(['\n', '\r'], "").trim().to_string();
             if cleaned.is_empty() {
@@ -3264,7 +3349,11 @@ fn is_self_signed_certificate(cert_der: &[u8]) -> bool {
         if idx == 0 && tag == 0xA0 {
             saw_version = true;
         }
-        let name_idx = if saw_version { [3usize, 5] } else { [2usize, 4] };
+        let name_idx = if saw_version {
+            [3usize, 5]
+        } else {
+            [2usize, 4]
+        };
         if idx == name_idx[0] || idx == name_idx[1] {
             // The whole TLV span (tag+len+content) is the comparable
             // Name encoding - RFC 5280 requires the issuer to equal
@@ -3314,7 +3403,10 @@ pub async fn credential_offer_landing(
 ) -> Response {
     use serde_json::Value;
     let params: std::collections::HashMap<String, String> = query
-        .map(|q| serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(q.as_str()).unwrap_or_default())
+        .map(|q| {
+            serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(q.as_str())
+                .unwrap_or_default()
+        })
         .unwrap_or_default();
 
     // BY-VALUE offer (the plan's BY_REFERENCE variant resolves the same JSON
@@ -3324,7 +3416,11 @@ pub async fn credential_offer_landing(
         return (StatusCode::BAD_REQUEST, "credential_offer is required").into_response();
     };
     let Ok(offer) = serde_json::from_str::<Value>(offer_raw) else {
-        return (StatusCode::BAD_REQUEST, "credential_offer is not valid JSON").into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            "credential_offer is not valid JSON",
+        )
+            .into_response();
     };
     let Some(issuer_state) = offer
         .pointer("/grants/authorization_code/issuer_state")
@@ -3365,10 +3461,7 @@ pub async fn credential_offer_landing(
         })
         .collect::<Vec<_>>()
         .join(" ");
-    let scope = format!(
-        "openid {scopes}",
-        scopes = scopes
-    );
+    let scope = format!("openid {scopes}", scopes = scopes);
     if client_id.is_empty() || redirect_uri.is_empty() {
         return (
             StatusCode::BAD_REQUEST,
@@ -3427,7 +3520,10 @@ pub async fn credential_offer_document(
     RawQuery(query): RawQuery,
 ) -> Response {
     let params: std::collections::HashMap<String, String> = query
-        .map(|q| serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(q.as_str()).unwrap_or_default())
+        .map(|q| {
+            serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(q.as_str())
+                .unwrap_or_default()
+        })
         .unwrap_or_default();
 
     // The harness binds the cell's client + redirect through the
@@ -3459,8 +3555,6 @@ pub async fn credential_offer_document(
         .into_response()
 }
 
-
-
 #[cfg(test)]
 mod anchor_tests {
     use super::is_self_signed_certificate;
@@ -3470,22 +3564,18 @@ mod anchor_tests {
     #[test]
     fn anchor_detection() {
         // Self-signed root: subject == issuer.
-        let ca_params =
-            rcgen::CertificateParams::new(vec![]).expect("ca params");
+        let ca_params = rcgen::CertificateParams::new(vec![]).expect("ca params");
         let ca_key = rcgen::KeyPair::generate().expect("ca key");
         let ca = ca_params.self_signed(&ca_key).expect("ca");
         let ca_der = ca.der().as_ref();
         assert!(is_self_signed_certificate(ca_der), "root must be detected");
 
         // CA-SIGNED leaf: subject != issuer.
-        let mut leaf_params =
-            rcgen::CertificateParams::new(vec![]).expect("leaf params");
+        let mut leaf_params = rcgen::CertificateParams::new(vec![]).expect("leaf params");
         leaf_params
             .distinguished_name
             .push(rcgen::DnType::CommonName, "leaf.test");
-        let leaf = leaf_params
-            .signed_by(&ca_key, &ca, &ca_key)
-            .expect("leaf");
+        let leaf = leaf_params.signed_by(&ca_key, &ca, &ca_key).expect("leaf");
         assert!(
             !is_self_signed_certificate(leaf.der().as_ref()),
             "signed leaf is not an anchor"
@@ -3524,7 +3614,9 @@ mod verifier_surface_tests {
             "kb-jwt alg"
         );
         // Both AEAD enc sizes.
-        let encs = metadata["encrypted_response_enc_values_supported"].as_array().unwrap();
+        let encs = metadata["encrypted_response_enc_values_supported"]
+            .as_array()
+            .unwrap();
         assert!(encs.iter().any(|v| v == "A128GCM"), "A128GCM listed");
         assert!(encs.iter().any(|v| v == "A256GCM"), "A256GCM listed");
         // The ephemeral enc key rides jwks.keys when provided.

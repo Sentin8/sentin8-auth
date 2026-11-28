@@ -213,8 +213,8 @@ pub fn verify_attestation(
     expected_iss: &str,
     trust_anchor_pem: &str,
 ) -> Result<serde_json::Value, AttestationRejection> {
-    let header = sentin8::auth::jwt::decode_header(attestation)
-        .map_err(|_| AttestationRejection::BadTyp)?;
+    let header =
+        sentin8::auth::jwt::decode_header(attestation).map_err(|_| AttestationRejection::BadTyp)?;
     let payload = sentin8::auth::jwt::decode_payload(attestation)
         .map_err(|_| AttestationRejection::BadTyp)?;
     let typ = header.get("typ").and_then(|v| v.as_str()).unwrap_or("");
@@ -280,8 +280,7 @@ pub fn verify_attestation(
     //       certificate) is the binding - a forged self-asserted leaf
     //       cannot pass it without the anchor's key.
     if !trust_anchor_pem.trim().is_empty() {
-        let anchor_der =
-            pem_to_der(trust_anchor_pem).ok_or(AttestationRejection::ChainVerify)?;
+        let anchor_der = pem_to_der(trust_anchor_pem).ok_or(AttestationRejection::ChainVerify)?;
         let anchor_spki =
             x509_leaf_spki(&anchor_der).map_err(|_| AttestationRejection::ChainVerify)?;
         let chain_in_anchor = chain.iter().any(|c| {
@@ -291,9 +290,8 @@ pub fn verify_attestation(
                 .map(|spki| spki == anchor_spki)
                 .unwrap_or(false)
         });
-        let leaf_issued_by_anchor = !chain_in_anchor
-            && leaf_signed_by_anchor(&leaf_der, &anchor_der)
-                .unwrap_or(false);
+        let leaf_issued_by_anchor =
+            !chain_in_anchor && leaf_signed_by_anchor(&leaf_der, &anchor_der).unwrap_or(false);
         if !chain_in_anchor && !leaf_issued_by_anchor {
             return Err(AttestationRejection::ChainVerify);
         }
@@ -305,10 +303,12 @@ pub fn verify_attestation(
 /// equal the anchor's subject DN and the leaf's signature must verify
 /// (ECDSA-P256/SHA-256) against the anchor's public key.
 fn leaf_signed_by_anchor(leaf_der: &[u8], anchor_der: &[u8]) -> Option<bool> {
-    anchor_vk_of(anchor_der).and_then(|vk| leaf_sig_from(leaf_der).and_then(|(sig_input, sig)| {
-        use p256::ecdsa::signature::Verifier;
-        vk.verify(&sig_input, &sig).ok().map(|_| true)
-    }))
+    anchor_vk_of(anchor_der).and_then(|vk| {
+        leaf_sig_from(leaf_der).and_then(|(sig_input, sig)| {
+            use p256::ecdsa::signature::Verifier;
+            vk.verify(&sig_input, &sig).ok().map(|_| true)
+        })
+    })
 }
 
 /// The anchor certificate's P-256 verifying key (its SPKI point).
@@ -381,10 +381,10 @@ pub fn verify_pop(
     attested_key: &serde_json::Value,
     expected_aud: &str,
 ) -> Result<String, AttestationRejection> {
-    let header = sentin8::auth::jwt::decode_header(pop)
-        .map_err(|_| AttestationRejection::PopSignature)?;
-    let payload = sentin8::auth::jwt::decode_payload(pop)
-        .map_err(|_| AttestationRejection::PopSignature)?;
+    let header =
+        sentin8::auth::jwt::decode_header(pop).map_err(|_| AttestationRejection::PopSignature)?;
+    let payload =
+        sentin8::auth::jwt::decode_payload(pop).map_err(|_| AttestationRejection::PopSignature)?;
     let typ = header.get("typ").and_then(|v| v.as_str()).unwrap_or("");
     if typ != "oauth-client-attestation-pop+jwt" {
         return Err(AttestationRejection::BadTyp);
@@ -458,22 +458,18 @@ pub async fn attestation_challenge_endpoint(
     let challenge = uuid::Uuid::new_v4().to_string();
     // Persist the single-use record (GET-then-use-once): the PoP's
     // consume path resolves it, checks the client binding, and deletes.
-    let conn = match sentin8::middleware::valkey_client(
-        &state.config.valkey_url,
-        "sentin8:auth",
-    )
-    .await
-    {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!(error = %e, "attestation challenge: valkey unavailable");
-            return (
-                axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                "challenge store unavailable",
-            )
-                .into_response();
-        }
-    };
+    let conn =
+        match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, "attestation challenge: valkey unavailable");
+                return (
+                    axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                    "challenge store unavailable",
+                )
+                    .into_response();
+            }
+        };
     let record = serde_json::json!({
         "client_id": client_binding,
         "issued_at": Utc::now().timestamp(),
@@ -596,9 +592,7 @@ pub async fn consume_challenge_if_any(
 /// `OAuth-Client-Attestation-Challenge` response header - the
 /// spec-true retry path (the client rebuilds the PoP with the fresh
 /// challenge and retries ONCE).
-async fn use_attestation_challenge(
-    conn: &glide::GlideClient,
-) -> (axum::http::StatusCode, String) {
+async fn use_attestation_challenge(conn: &glide::GlideClient) -> (axum::http::StatusCode, String) {
     let fresh = uuid::Uuid::new_v4().to_string();
     let record = serde_json::json!({ "client_id": "" });
     {
@@ -683,8 +677,7 @@ mod tests {
         let attester = p256::ecdsa::SigningKey::from_slice(&seed).expect("attester key");
         let mut seed2 = [0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut seed2);
-        let client_proof_key =
-            p256::ecdsa::SigningKey::from_slice(&seed2).expect("proof key");
+        let client_proof_key = p256::ecdsa::SigningKey::from_slice(&seed2).expect("proof key");
 
         let cert_der = leaf_from_key(&attester);
 
@@ -716,9 +709,8 @@ mod tests {
         let attestation = format!("{}.{}", signing_input, b64u(&sig.to_bytes()));
 
         // Round-trip WITHOUT an anchor (empty profile anchor).
-        let attested =
-            verify_attestation(&attestation, "c-1", "https://attester.invalid", "")
-                .expect("attestation verifies");
+        let attested = verify_attestation(&attestation, "c-1", "https://attester.invalid", "")
+            .expect("attestation verifies");
         assert_eq!(attested["kty"], "EC");
 
         // Anchor pin: the SAME leaf's PEM is accepted; a foreign anchor
@@ -730,15 +722,13 @@ mod tests {
             &pem(&cert_der),
         )
         .expect("anchor pin accepts the leaf");
-        assert!(
-            verify_attestation(
-                &attestation,
-                "c-1",
-                "https://attester.invalid",
-                &pem(&other_leaf()),
-            )
-            .is_err()
-        );
+        assert!(verify_attestation(
+            &attestation,
+            "c-1",
+            "https://attester.invalid",
+            &pem(&other_leaf()),
+        )
+        .is_err());
 
         // PoP: correct key verifies; a foreign key fails.
         let pop_header = serde_json::json!({
@@ -756,8 +746,7 @@ mod tests {
             b64u(pop_header.to_string().as_bytes()),
             b64u(pop_claims.to_string().as_bytes())
         );
-        let pop_sig: p256::ecdsa::Signature =
-            client_proof_key.sign(pop_input.as_bytes());
+        let pop_sig: p256::ecdsa::Signature = client_proof_key.sign(pop_input.as_bytes());
         let pop = format!("{}.{}", pop_input, b64u(&pop_sig.to_bytes()));
         let jti = verify_pop(&pop, &attested, "https://issuer.invalid")
             .expect("pop verifies with the attested key");
@@ -807,19 +796,25 @@ mod tests {
             Err(AttestationRejection::BadTyp)
         ));
         // sub mismatch
-        let sub = sign(hdr.clone(), serde_json::json!({
-            "iss": "iss", "sub": "other-client", "iat": now,
-            "exp": now + 600, "cnf": cnf["cnf"].clone()
-        }));
+        let sub = sign(
+            hdr.clone(),
+            serde_json::json!({
+                "iss": "iss", "sub": "other-client", "iat": now,
+                "exp": now + 600, "cnf": cnf["cnf"].clone()
+            }),
+        );
         assert!(matches!(
             verify_attestation(&sub, "c-1", "iss", ""),
             Err(AttestationRejection::SubMismatch)
         ));
         // expired
-        let expired = sign(hdr.clone(), serde_json::json!({
-            "iss": "iss", "sub": "c-1", "iat": now - 7200,
-            "exp": now - 3600, "cnf": cnf["cnf"].clone()
-        }));
+        let expired = sign(
+            hdr.clone(),
+            serde_json::json!({
+                "iss": "iss", "sub": "c-1", "iat": now - 7200,
+                "exp": now - 3600, "cnf": cnf["cnf"].clone()
+            }),
+        );
         assert!(matches!(
             verify_attestation(&expired, "c-1", "iss", ""),
             Err(AttestationRejection::Expired)

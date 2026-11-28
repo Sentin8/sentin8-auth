@@ -100,8 +100,7 @@ fn sign_continuation(email: &str, env_id: Uuid, user_id: Option<Uuid>, exp: i64)
         .expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     use base64::Engine;
-    let sig =
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
+    let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
     format!("{payload}|{sig}")
 }
 
@@ -200,14 +199,12 @@ pub async fn identify(
             .bind(env_id)
             .execute(&mut *tx)
             .await;
-        let row = sqlx::query(
-            r#"SELECT id, status FROM users WHERE email = $1 AND env_id = $2"#,
-        )
-        .bind(&email)
-        .bind(env_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let row = sqlx::query(r#"SELECT id, status FROM users WHERE email = $1 AND env_id = $2"#)
+            .bind(&email)
+            .bind(env_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         let _ = tx.commit().await;
         row.map(|r| (r.get::<uuid::Uuid, _>("id"), r.get::<String, _>("status")))
     };

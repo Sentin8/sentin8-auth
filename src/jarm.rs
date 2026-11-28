@@ -95,11 +95,7 @@ pub fn build_jarm_error(
 
 /// Sign the JARM JWT using the AS's signing key.
 /// Sign JARM JWT.
-pub fn sign_jarm_jwt(
-    keys: &SigningKeys,
-    claims: &JarmClaims,
-    alg: &str,
-) -> Result<String, String> {
+pub fn sign_jarm_jwt(keys: &SigningKeys, claims: &JarmClaims, alg: &str) -> Result<String, String> {
     let value = serde_json::to_value(claims).map_err(|e| format!("serialize JARM claims: {e}"))?;
     // The profile's signing alg (ES256 in the FAPI postures) - the JARM
     // response validates against the ALGS discovery advertises.

@@ -349,22 +349,17 @@ pub async fn revoke_by_id(
     // The caller passes the exchange's env (the grant's env - the code
     // record carries it); the context is set on the SAME connection the
     // update runs on.
-    let mut tx = state
-        .pool
-        .begin()
-        .await
-        .map_err(|e| e.to_string())?;
+    let mut tx = state.pool.begin().await.map_err(|e| e.to_string())?;
     let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
         .bind(env_id)
         .execute(&mut *tx)
         .await;
-    let client_id: Option<String> = sqlx::query_scalar(
-        r#"SELECT client_id FROM auth.grants WHERE id = $1"#,
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|e| e.to_string())?;
+    let client_id: Option<String> =
+        sqlx::query_scalar(r#"SELECT client_id FROM auth.grants WHERE id = $1"#)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
     let Some(client_id) = client_id else {
         return Err(format!("grant {grant_id} not found"));
     };
@@ -382,7 +377,11 @@ pub async fn revoke_by_id(
         sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await
     {
         let _: Result<(), _> = conn
-            .set_ex(format!("auth:grant:revoked:{id}"), "1", remaining.max(1) as u64)
+            .set_ex(
+                format!("auth:grant:revoked:{id}"),
+                "1",
+                remaining.max(1) as u64,
+            )
             .await;
     }
 

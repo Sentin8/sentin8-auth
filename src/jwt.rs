@@ -392,14 +392,14 @@ impl AuthClaims {
     ) -> serde_json::Value {
         let now = Utc::now();
         let mut claims = serde_json::json!({
-                   "iss": issuer,
-                   "sub": user_id.to_string(),
-                   "aud": client_id,
-                   "jti": uuid::Uuid::new_v4().to_string(),
-                   "iat": now.timestamp(),
-                   "exp": (now + ttl).timestamp(),
-                   "auth_time": auth_time,
-               });
+            "iss": issuer,
+            "sub": user_id.to_string(),
+            "aud": client_id,
+            "jti": uuid::Uuid::new_v4().to_string(),
+            "iat": now.timestamp(),
+            "exp": (now + ttl).timestamp(),
+            "auth_time": auth_time,
+        });
         // at_hash - OIDC Core : base64url of the left half of
         // SHA-256(access_token ASCII bytes). Present ONLY when an
         // access token was issued with the ID token (the implicit
@@ -553,8 +553,7 @@ pub fn build_profile_claims(
                     serde_json::Value::String(sv) if !sv.is_empty() => {
                         out.insert((*member).into(), v.clone());
                     }
-                    other @ (serde_json::Value::Bool(_)
-                    | serde_json::Value::Number(_)) => {
+                    other @ (serde_json::Value::Bool(_) | serde_json::Value::Number(_)) => {
                         out.insert((*member).into(), other.clone());
                     }
                     _ => {}
@@ -625,10 +624,7 @@ pub fn build_verified_claims(
 ) -> serde_json::Value {
     // The verified subset: the credential's non-selective claims, minus
     // the wallet-key binding (cnf is transport, not subject data).
-    let mut claims = credential_data
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+    let mut claims = credential_data.as_object().cloned().unwrap_or_default();
     claims.remove("cnf");
     claims.remove("requested_claims");
     claims.remove("notifications");
@@ -788,13 +784,6 @@ mod tests {
     #[test]
     fn address_claim_empty_yields_none() {
         assert!(build_address_claim(None, None, None, None, None).is_none());
-        assert!(build_address_claim(
-            Some(""),
-            Some(""),
-            Some(""),
-            Some(""),
-            Some("")
-        )
-        .is_none());
+        assert!(build_address_claim(Some(""), Some(""), Some(""), Some(""), Some("")).is_none());
     }
 }

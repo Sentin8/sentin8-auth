@@ -422,7 +422,7 @@ async fn oidf_acr_values_echo_as_acr_claim() {
                 .as_str()
                 .map(|s| !s.is_empty())
                 .unwrap_or(false),
- "the requested acr level echoes as the acr claim ( #4): {claims}"
+            "the requested acr level echoes as the acr claim ( #4): {claims}"
         );
     }
 }
@@ -1226,11 +1226,7 @@ async fn oidf_authorize_rejects_serve_browser_error_pages() {
             let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
                 .await
                 .unwrap();
-            (
-                status,
-                ctype,
-                String::from_utf8_lossy(&bytes).to_string(),
-            )
+            (status, ctype, String::from_utf8_lossy(&bytes).to_string())
         }
     };
 

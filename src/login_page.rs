@@ -135,8 +135,8 @@ fn sign_context(query: &LoginContextQuery) -> String {
         query.acr_values.as_deref().unwrap_or(""),
         exp,
     );
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&context_key())
-        .expect("HMAC accepts any key length");
+    let mut mac =
+        <Hmac<Sha256> as Mac>::new_from_slice(&context_key()).expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     use base64::Engine;
     let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
@@ -486,8 +486,7 @@ pub fn check_session_iframe_page(op_origin: String) -> String {
 /// redirect_uri with NO parameters in the URL (the mode's whole point).
 /// Used for BOTH the success and the error payloads (the error channel
 /// mirrors the response_mode).
-pub fn form_post_response_page(action: &str, params: &[(&str, String)]) -> String
-{
+pub fn form_post_response_page(action: &str, params: &[(&str, String)]) -> String {
     let mut fields = String::new();
     for (k, v) in params {
         fields.push_str(&format!(
@@ -568,18 +567,24 @@ pub async fn login_submit(
 ) -> Response {
     // 1. Context integrity: the form is bound to ONE authorize request.
     let Some(q) = verify_context(&form.ctx) else {
-        return login_error_page(&form.ctx, "The login session expired - restart the sign-in.");
+        return login_error_page(
+            &form.ctx,
+            "The login session expired - restart the sign-in.",
+        );
     };
 
     // 2. Bot protection - identical to /v1/sign-in.
     let ip = crate::bot_protection::extract_client_ip(&headers);
-    if let Err((_status, msg)) = crate::bot_protection::check_signin_rate(&state, &ip, &form.username).await {
+    if let Err((_status, msg)) =
+        crate::bot_protection::check_signin_rate(&state, &ip, &form.username).await
+    {
         return login_error_page(&form.ctx, &msg);
     }
 
     // 3. Tenant resolution + user lookup (RLS-contexted, same as
     // /v1/sign-in).
-    let (org_id, env_id) = crate::handlers::resolve_tenant_from_headers(&state.pool, &headers).await;
+    let (org_id, env_id) =
+        crate::handlers::resolve_tenant_from_headers(&state.pool, &headers).await;
     tracing::info!(resolved_org_id = %org_id, resolved_env_id = %env_id, "auth: html login resolved tenant context");
     let mut tx = match state.pool.begin().await {
         Ok(t) => t,
@@ -620,7 +625,9 @@ pub async fn login_submit(
             return login_error_page(&form.ctx, "Invalid email or password.");
         }
     };
-    if let Err((_status, _msg)) = crate::bot_protection::check_account_lockout(&state, user.id).await {
+    if let Err((_status, _msg)) =
+        crate::bot_protection::check_account_lockout(&state, user.id).await
+    {
         return login_error_page(&form.ctx, "This account is temporarily locked.");
     }
     if user.status != "active" {
@@ -640,8 +647,14 @@ pub async fn login_submit(
     // MFA: this surface cannot complete a TOTP challenge (no SPA). The
     // conformance/CI users are MFA-free by design; an MFA-enrolled user
     // is told to use the app.
-    if crate::mfa::user_requires_mfa(&state.pool, user.id).await.is_some() {
-        return login_error_page(&form.ctx, "This account requires multi-factor authentication - sign in via the app.");
+    if crate::mfa::user_requires_mfa(&state.pool, user.id)
+        .await
+        .is_some()
+    {
+        return login_error_page(
+            &form.ctx,
+            "This account requires multi-factor authentication - sign in via the app.",
+        );
     }
 
     // 4. Session creation (RLS-contexted transaction - same pattern as
@@ -736,9 +749,14 @@ pub async fn login_submit(
             &state.config.issuer,
             &q.client_id,
             &code,
-            if q.state.is_empty() { None } else { Some(&q.state) },
+            if q.state.is_empty() {
+                None
+            } else {
+                Some(&q.state)
+            },
         );
-        if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+        if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+        {
             redirect = crate::jarm::build_jarm_redirect_url(&q.redirect_uri, &jwt);
         }
     }
@@ -813,11 +831,20 @@ mod tests {
     #[test]
     fn context_tamper_rejected() {
         let blob = sign_context(&sample_query());
-        let tampered = format!("{}x", blob.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == b'=' as char));
-        assert!(verify_context(&tampered).is_none(), "signature tamper must fail");
+        let tampered = format!(
+            "{}x",
+            blob.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == b'=' as char)
+        );
+        assert!(
+            verify_context(&tampered).is_none(),
+            "signature tamper must fail"
+        );
         // Swap in a forged payload.
         let forged = blob.replace("client-1", "client-2");
-        assert!(verify_context(&forged).is_none(), "payload tamper must fail");
+        assert!(
+            verify_context(&forged).is_none(),
+            "payload tamper must fail"
+        );
     }
 
     #[test]

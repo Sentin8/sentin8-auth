@@ -187,9 +187,20 @@ pub async fn trigger_backchannel_logout(
     // `resolve_issuer` every protocol endpoint uses - a cert env's
     // tokens carry the cert tenant's auth host).
     let issuer = crate::oauth::resolve_issuer(&state.config, &headers);
-    let (sent, failed, details) =
-        fanout_backchannel_logout(&state, &issuer, req.user_id, Some(req.session_id.to_string()), req.client_id.as_deref(), &rows).await;
-    Ok(Json(BackchannelLogoutResponse { sent, failed, details }))
+    let (sent, failed, details) = fanout_backchannel_logout(
+        &state,
+        &issuer,
+        req.user_id,
+        Some(req.session_id.to_string()),
+        req.client_id.as_deref(),
+        &rows,
+    )
+    .await;
+    Ok(Json(BackchannelLogoutResponse {
+        sent,
+        failed,
+        details,
+    }))
 }
 
 /// One registered backchannel client (the fanout's row shape).

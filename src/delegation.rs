@@ -358,13 +358,10 @@ pub async fn delegate_access_token(
     // filtered JWKS (§9a.9), which publishes ONLY the env-resolved family -
     // a family-blind sign (process-active key) produces a token whose kid
     // is absent from the verifier's JWKS (401 `key not found in JWKS`).
-    let tenant_family = crate::oauth::resolve_security_profile_for_env(
-        &state.pool,
-        target_env_id,
-        "env",
-    )
-    .await
-    .signing_alg;
+    let tenant_family =
+        crate::oauth::resolve_security_profile_for_env(&state.pool, target_env_id, "env")
+            .await
+            .signing_alg;
     // DESIGN §9a.9a - an empty stored family means "follow the mode",
     // resolved through the single helper so the minted kid is always in
     // the verifier's filtered JWKS.

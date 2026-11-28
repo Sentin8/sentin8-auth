@@ -114,16 +114,16 @@ pub async fn webfinger(
     // RFC 7033 §4.1 - the resource parameter is REQUIRED.
     let resource = q.resource.trim();
     if resource.is_empty() {
-        return Err((StatusCode::BAD_REQUEST, "resource parameter is required".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "resource parameter is required".into(),
+        ));
     }
 
     // rel filter (RFC 7033 §4.3): only the OIDC issuer rel is served.
     if let Some(rel) = q.rel.as_deref() {
         if rel != OIDC_ISSUER_REL {
-            return Err((
-                StatusCode::NOT_FOUND,
-                format!("unsupported rel: {rel}"),
-            ));
+            return Err((StatusCode::NOT_FOUND, format!("unsupported rel: {rel}")));
         }
     }
 

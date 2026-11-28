@@ -769,8 +769,13 @@ pub async fn signin_begin(
     // The continuation token IS the identifier-step proof (HMAC over
     // email|env_id|user_id). A null-user token (unknown email) or any
     // tamper/expiry fails here - the ceremony never starts.
-    let continuation = crate::identify::verify_continuation(&req.continuation_token)
-        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "invalid or expired continuation".into()))?;
+    let continuation =
+        crate::identify::verify_continuation(&req.continuation_token).ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                "invalid or expired continuation".into(),
+            )
+        })?;
     let user_id = continuation
         .user_id
         .ok_or_else(|| (StatusCode::UNAUTHORIZED, "unknown account".into()))?;
@@ -787,10 +792,7 @@ pub async fn signin_begin(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     if cred_rows.is_empty() {
-        return Err((
-            StatusCode::NOT_FOUND,
-            "no active passkey factor".into(),
-        ));
+        return Err((StatusCode::NOT_FOUND, "no active passkey factor".into()));
     }
     use base64::Engine;
     let allow_credentials: Vec<String> = cred_rows
@@ -913,14 +915,12 @@ pub async fn signin_finish(
 
     // The MFA challenge row identifies the user (the first-factor path
     // stores no pending_token_id - the session does not exist yet).
-    let mfa_row = sqlx::query(
-        r#"SELECT user_id FROM mfa_challenges WHERE id = $1"#,
-    )
-    .bind(req.challenge_id)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .ok_or_else(|| (StatusCode::NOT_FOUND, "mfa challenge not found".into()))?;
+    let mfa_row = sqlx::query(r#"SELECT user_id FROM mfa_challenges WHERE id = $1"#)
+        .bind(req.challenge_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "mfa challenge not found".into()))?;
     let user_id: Uuid = mfa_row.get("user_id");
 
     // The presented credential must be one of the account's active
@@ -931,7 +931,12 @@ pub async fn signin_finish(
     use base64::Engine;
     let presented_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(&req.credential_id)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid credentialId: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("invalid credentialId: {e}"),
+            )
+        })?;
     let factor_row = sqlx::query_as::<_, (Uuid, Option<Vec<u8>>)>(
         r#"SELECT id, public_key FROM mfa_factors
            WHERE user_id = $1 AND factor_kind = 'webauthn'
@@ -953,9 +958,12 @@ pub async fn signin_finish(
     };
     let factor_id: Uuid = row.0;
     let public_key_sec1: Option<Vec<u8>> = row.1;
-    let public_key_sec1 = public_key_sec1
-        .filter(|pk| !pk.is_empty())
-        .ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, "missing public key".into()))?;
+    let public_key_sec1 = public_key_sec1.filter(|pk| !pk.is_empty()).ok_or_else(|| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "missing public key".into(),
+        )
+    })?;
     let verifying_key = VerifyingKey::from_sec1_bytes(&public_key_sec1).map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1054,20 +1062,19 @@ pub async fn signin_finish(
     // session creation (the begin checked it, but the ceremony takes
     // seconds - a lock or suspension landing mid-ceremony must not
     // mint a session).
-    let user_row: Option<(Option<String>, Option<Uuid>)> = sqlx::query_as(
-        r#"SELECT status, env_id FROM users WHERE id = $1"#,
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let (status, user_env_id) = user_row
-        .ok_or_else(|| (StatusCode::NOT_FOUND, "user not found".into()))?;
+    let user_row: Option<(Option<String>, Option<Uuid>)> =
+        sqlx::query_as(r#"SELECT status, env_id FROM users WHERE id = $1"#)
+            .bind(user_id)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let (status, user_env_id) =
+        user_row.ok_or_else(|| (StatusCode::NOT_FOUND, "user not found".into()))?;
     if status.as_deref() != Some("active") {
         return Err((StatusCode::FORBIDDEN, "account is not active".into()));
     }
-    let user_env_id = user_env_id
-        .ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, "missing env id".into()))?;
+    let user_env_id =
+        user_env_id.ok_or_else(|| (StatusCode::INTERNAL_SERVER_ERROR, "missing env id".into()))?;
 
     let token_id = Uuid::new_v4().to_string();
     let mut session_tx = state

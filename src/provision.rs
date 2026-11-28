@@ -408,4 +408,3 @@ pub async fn provision_user_role(
     let _ = conn.commit().await;
     Ok(StatusCode::NO_CONTENT)
 }
-

@@ -179,9 +179,11 @@ fn normalize_htu(uri: &str) -> String {
         // (an IPv6 literal's colons are handled: the LAST colon with digits
         // after it is the port).
         Some((h, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
-            let is_default = (scheme == "https" && port == "443")
-                || (scheme == "http" && port == "80");
-            if is_default { h.to_ascii_lowercase() } else {
+            let is_default =
+                (scheme == "https" && port == "443") || (scheme == "http" && port == "80");
+            if is_default {
+                h.to_ascii_lowercase()
+            } else {
                 format!("{}:{}", h.to_ascii_lowercase(), port)
             }
         }

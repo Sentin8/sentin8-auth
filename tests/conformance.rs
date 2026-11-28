@@ -110,7 +110,10 @@ fn unique_ip() -> String {
 
 /// Sign up a fresh user; returns (email, password, session_token).
 async fn sign_up_user(app: &axum::Router) -> (String, String, String) {
-    let email = format!("conf_{}@test.local.sentin8.dev", uuid::Uuid::new_v4().simple());
+    let email = format!(
+        "conf_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
     let password = "conf_password_123";
     let body = serde_json::json!({
         "email": email,
@@ -1172,7 +1175,10 @@ async fn conf_totp_code_replay_rejected() {
         return;
     };
     // Enroll a TOTP factor directly (pending state), then verify once.
-    let email = format!("totp_{}@test.local.sentin8.dev", uuid::Uuid::new_v4().simple());
+    let email = format!(
+        "totp_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
     let (_e, _p, session_token) = {
         let body = serde_json::json!({
             "email": email,

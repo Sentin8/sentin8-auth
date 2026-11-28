@@ -319,7 +319,9 @@ pub fn verify_presentation(
             if let Some(want_aud) = &exp.aud {
                 let got_aud = kb_claims.get("aud").and_then(|v| match v {
                     serde_json::Value::String(s) => Some(s.clone()),
-                    serde_json::Value::Array(a) => a.first().and_then(|x| x.as_str().map(str::to_string)),
+                    serde_json::Value::Array(a) => {
+                        a.first().and_then(|x| x.as_str().map(str::to_string))
+                    }
                     _ => None,
                 });
                 if got_aud.as_deref() != Some(want_aud.as_str()) {
@@ -362,12 +364,8 @@ pub fn verify_presentation(
     // - the pointer paths are RELATIVE to the status object.
     if let Some(status) = payload.get("status") {
         if let (Some(uri), Some(entry)) = (
-            status
-                .pointer("/status_list/uri")
-                .and_then(|v| v.as_str()),
-            status
-                .pointer("/status_list/idx")
-                .and_then(|v| v.as_u64()),
+            status.pointer("/status_list/uri").and_then(|v| v.as_str()),
+            status.pointer("/status_list/idx").and_then(|v| v.as_u64()),
         ) {
             if let Some(check) = status_list_check {
                 // The callback returns true when the bit is SET (revoked).
@@ -448,7 +446,11 @@ use base64::Engine as _;
 /// MSB-first: entry i occupies bits `[i*bits, (i+1)*bits)` of the
 /// inflated byte stream. A NON-ZERO value = revoked (the suite's
 /// TokenStatusList packs the status value - 0 valid, >0 revoked).
-pub fn status_list_bit(status_list_b64: &str, bits_per_entry: u32, entry: u32) -> Result<bool, String> {
+pub fn status_list_bit(
+    status_list_b64: &str,
+    bits_per_entry: u32,
+    entry: u32,
+) -> Result<bool, String> {
     let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(status_list_b64.trim())
         .map_err(|e| format!("status list decode: {e}"))?;

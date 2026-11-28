@@ -13,8 +13,8 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use bcrypt::{hash as bcrypt_hash, DEFAULT_COST};
 pub use bcrypt::verify as bcrypt_verify;
+use bcrypt::{hash as bcrypt_hash, DEFAULT_COST};
 use chrono::Duration;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
@@ -236,7 +236,11 @@ pub async fn sign_in(
     // connection (RLS insert under the app role).
     let token_id = Uuid::new_v4().to_string();
     let mfa_factor = crate::mfa::user_requires_mfa(&state.pool, user.id).await;
-    let initial_status = if mfa_factor.is_some() { "pending_mfa" } else { "active" };
+    let initial_status = if mfa_factor.is_some() {
+        "pending_mfa"
+    } else {
+        "active"
+    };
     let mut session_tx = state
         .pool
         .begin()
@@ -1255,13 +1259,10 @@ pub async fn consent_accounts(
             None,
             Duration::seconds(60),
         );
-        let consent_family = crate::oauth::resolve_security_profile_for_env(
-            &state.pool,
-            session.env_id,
-            "env",
-        )
-        .await
-        .signing_alg;
+        let consent_family =
+            crate::oauth::resolve_security_profile_for_env(&state.pool, session.env_id, "env")
+                .await
+                .signing_alg;
         let service_token = state
             .keys
             .sign_value_alg(

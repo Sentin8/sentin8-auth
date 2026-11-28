@@ -708,7 +708,7 @@ async fn oidf_fapi2ms_par_requires_signed_object() {
     .await;
     assert!(
         status == StatusCode::BAD_REQUEST && json["error"].as_str() == Some("invalid_request"),
- "FAPI2-MS unsigned PAR push → 400 invalid_request (.3): {status} {json}"
+        "FAPI2-MS unsigned PAR push → 400 invalid_request (.3): {status} {json}"
     );
 }
 
@@ -1686,8 +1686,9 @@ async fn oidf_ciba_assertion_type_exactness() {
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
     assert!(
-        ciba8_status == StatusCode::BAD_REQUEST && json["error"].as_str() == Some("invalid_request"),
- ": a non-registered assertion-type URN rejects 400 invalid_request: {ciba8_status} {json}"
+        ciba8_status == StatusCode::BAD_REQUEST
+            && json["error"].as_str() == Some("invalid_request"),
+        ": a non-registered assertion-type URN rejects 400 invalid_request: {ciba8_status} {json}"
     );
 }
 

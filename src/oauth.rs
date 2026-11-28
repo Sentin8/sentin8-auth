@@ -53,13 +53,13 @@ use crate::jwt::AuthClaims;
 /// query field unconditionally) means NO binding - serialize None so the
 /// token exchange's pre-bound check never sees a blank binding.
 fn code_record_jkt(jkt: &Option<String>) -> Option<String> {
-    let r = jkt.as_deref()
+    let r = jkt
+        .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     r
 }
-
 
 /// The continue endpoints' `dpop_jkt` resolution: the SPA-consent journey
 /// may drop the UI-carried parameter between hops; the value falls back to
@@ -90,10 +90,11 @@ async fn resolve_continue_jkt(
         return None;
     }
     let memo_key = format!("auth:authz-jkt:{state_param}");
-    let conn = match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
-        Ok(c) => c,
-        Err(_) => return None,
-    };
+    let conn =
+        match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
+            Ok(c) => c,
+            Err(_) => return None,
+        };
     let got = conn
         .get::<_, Option<String>>(memo_key.clone())
         .await
@@ -104,7 +105,6 @@ async fn resolve_continue_jkt(
         _ => None,
     }
 }
-
 
 /// The continue endpoints' `par_key` fallback (the SPA's consent hop
 /// drops the relayed parameter): the authorize step stashed the
@@ -282,16 +282,11 @@ fn parse_basic_auth(headers: &HeaderMap) -> Option<(String, String)> {
 /// SETNX keyed on the jti, TTL bounded by the proof's freshness window
 /// (120s > the ±60s iat check). A replayed jti means the same proof is
 /// presented twice - reject.
-async fn replay_gate_pop_jti(
-    valkey_url: &str,
-    jti: &str,
-) -> Result<(), (StatusCode, String)> {
+async fn replay_gate_pop_jti(valkey_url: &str, jti: &str) -> Result<(), (StatusCode, String)> {
     if jti.is_empty() {
         return Err((StatusCode::UNAUTHORIZED, "invalid client".into()));
     }
-    if let Ok(conn) =
-        sentin8::middleware::valkey_client(valkey_url, "sentin8:auth").await
-    {
+    if let Ok(conn) = sentin8::middleware::valkey_client(valkey_url, "sentin8:auth").await {
         use glide::AsyncCommands as _;
         let key = format!("auth:capop:{jti}");
         let setnx = conn.set_nx::<_, _, i64>(key.clone(), "1").await;
@@ -443,11 +438,7 @@ async fn verify_client_assertion(
             if strict_aud {
                 *a == issuer
             } else {
-                *a == issuer
-                    || *a == mtls_aud
-                    || *a == par_aud
-                    || *a == token_aud
-                    || *a == bc_aud
+                *a == issuer || *a == mtls_aud || *a == par_aud || *a == token_aud || *a == bc_aud
             }
         }
         Some(serde_json::Value::Array(items)) => {
@@ -799,8 +790,9 @@ pub async fn authenticate_client(
         .unwrap_or_default();
     let dpop_exempt: bool = row.try_get("dpop_exempt").unwrap_or(false);
     let dpop_bound: bool = row.try_get("dpop_bound").unwrap_or(false);
-    let sender_constrain: String =
-        row.try_get("sender_constrain").unwrap_or_else(|_| "any".to_string());
+    let sender_constrain: String = row
+        .try_get("sender_constrain")
+        .unwrap_or_else(|_| "any".to_string());
     let authorization_details_types: Vec<String> = row
         .try_get::<Vec<String>, _>("authorization_details_types")
         .unwrap_or_default();
@@ -812,8 +804,7 @@ pub async fn authenticate_client(
     let userinfo_signed_response_alg: Option<String> =
         row.try_get("userinfo_signed_response_alg").ok().flatten();
     let subject_type: Option<String> = row.try_get("subject_type").ok().flatten();
-    let sector_identifier_uri: Option<String> =
-        row.try_get("sector_identifier_uri").ok().flatten();
+    let sector_identifier_uri: Option<String> = row.try_get("sector_identifier_uri").ok().flatten();
     // The client's session-management surface (the id_token sid gate,
     // DESIGN 9a.26: sid rides only for backchannel-logout-registered
     // clients).
@@ -912,8 +903,7 @@ pub async fn authenticate_client(
             .and_then(|v| v.to_str().ok()),
     ) {
         let env_profile =
-            crate::oauth::resolve_security_profile_for_env(&state.pool, env_id, "env")
-                .await;
+            crate::oauth::resolve_security_profile_for_env(&state.pool, env_id, "env").await;
         if !env_profile.allow_client_attestation {
             return Err((StatusCode::UNAUTHORIZED, "invalid client".into()));
         }
@@ -933,16 +923,14 @@ pub async fn authenticate_client(
             (StatusCode::UNAUTHORIZED, "invalid client".into())
         })?;
         let jti =
-            crate::client_attestation::verify_pop(pop_jwt, &attested, &issuer).map_err(
-                |e| {
-                    tracing::warn!(
-                        client_id = %client_id,
-                        reason = e.label(),
-                        "client attestation PoP rejected"
-                    );
-                    (StatusCode::UNAUTHORIZED, "invalid client".into())
-                },
-            )?;
+            crate::client_attestation::verify_pop(pop_jwt, &attested, &issuer).map_err(|e| {
+                tracing::warn!(
+                    client_id = %client_id,
+                    reason = e.label(),
+                    "client attestation PoP rejected"
+                );
+                (StatusCode::UNAUTHORIZED, "invalid client".into())
+            })?;
         // §9a.30.1 (A1): when the PoP carries a `challenge` claim, it
         // MUST resolve to a LIVE single-use challenge record minted for
         // THIS client - the bootstrap contract the advertised
@@ -951,13 +939,12 @@ pub async fn authenticate_client(
         // draft §7.4 error contract: 400 use_attestation_challenge + a
         // fresh challenge in the OAuth-Client-Attestation-Challenge
         // header (the spec-true retry path).
-        if let Err((status, message)) =
-            crate::client_attestation::consume_challenge_if_any(
-                &state.config.valkey_url,
-                pop_jwt,
-                &client_id,
-            )
-            .await
+        if let Err((status, message)) = crate::client_attestation::consume_challenge_if_any(
+            &state.config.valkey_url,
+            pop_jwt,
+            &client_id,
+        )
+        .await
         {
             // The (StatusCode, String) channel carries the §7.4 marker;
             // the caller maps it to use_attestation_challenge.
@@ -967,16 +954,14 @@ pub async fn authenticate_client(
         // the jti consumed; a replayed jti answers invalid_client.
         replay_gate_pop_jti(&state.config.valkey_url, &jti).await?;
         auth_method = "attest_jwt_client_auth";
-        attested_jkt = Some(
-            crate::dpop::jwk_thumbprint(&attested).map_err(|e| {
-                tracing::warn!(
-                    client_id = %client_id,
-                    reason = e.to_string(),
-                    "client attestation cnf.jwk thumbprint failed"
-                );
-                (StatusCode::UNAUTHORIZED, "invalid client".into())
-            })?,
-        );
+        attested_jkt = Some(crate::dpop::jwk_thumbprint(&attested).map_err(|e| {
+            tracing::warn!(
+                client_id = %client_id,
+                reason = e.to_string(),
+                "client attestation cnf.jwk thumbprint failed"
+            );
+            (StatusCode::UNAUTHORIZED, "invalid client".into())
+        })?);
     } else if let Some(assertion) = client_assertion {
         // private_key_jwt (RFC 7523).
         if auth_method_registered != "private_key_jwt"
@@ -1001,12 +986,16 @@ pub async fn authenticate_client(
         if !crate::mtls::is_mtls_auth_method(&auth_method_registered) {
             return Err((StatusCode::UNAUTHORIZED, "invalid client".into()));
         }
-        let Some(presented_thumb) = mtls_presented_thumb.as_deref().filter(|s| !s.is_empty()) else {
+        let Some(presented_thumb) = mtls_presented_thumb.as_deref().filter(|s| !s.is_empty())
+        else {
             tracing::warn!(
                 client_id = %client_id,
                 "client authentication rejected: no client certificate presented for the registered mTLS method"
             );
-            return Err((StatusCode::UNAUTHORIZED, "client authentication required".into()));
+            return Err((
+                StatusCode::UNAUTHORIZED,
+                "client authentication required".into(),
+            ));
         };
         if auth_method_registered == "tls_client_auth" {
             let registered_dn = mtls_dn.as_deref().ok_or_else(|| {
@@ -1296,7 +1285,11 @@ impl From<(StatusCode, String)> for TokenError {
         // OAuth form - `invalid_grant` for the code/grant family,
         // `invalid_request` otherwise; 5xx stays Internal (plain body).
         if status.is_client_error() {
-            let err = if msg.starts_with("invalid") { "invalid_grant" } else { "invalid_request" };
+            let err = if msg.starts_with("invalid") {
+                "invalid_grant"
+            } else {
+                "invalid_request"
+            };
             return TokenError::OAuth(OAuthTokenError::with_desc(status, err, msg));
         }
         TokenError::Internal(status, msg)
@@ -1559,10 +1552,12 @@ pub async fn discovery(
     // (the draft's required-when-supported honesty rule - advertising
     // without an anchor would be a lie).
     let attestation_auth = profile.allow_client_attestation
-        && !profile.client_attestation_trust_anchor_pem.trim().is_empty();
+        && !profile
+            .client_attestation_trust_anchor_pem
+            .trim()
+            .is_empty();
     if attestation_auth {
-        token_endpoint_auth_methods
-            .push(crate::client_attestation::AUTH_METHOD.to_string());
+        token_endpoint_auth_methods.push(crate::client_attestation::AUTH_METHOD.to_string());
     }
 
     Json(DiscoveryDocument {
@@ -1598,15 +1593,15 @@ pub async fn discovery(
         // The standard five (OIDC Core §3.1.2.1 family + DESIGN §9a.13):
         // the certification family runs variant cells per response_type.
         response_types_supported: [
-                "code",
-                "id_token",
-                "code id_token",
-                "id_token token",
-                "code id_token token",
-            ]
-            .iter()
-            .map(|s| s.to_string())
-            .collect(),
+            "code",
+            "id_token",
+            "code id_token",
+            "id_token token",
+            "code id_token token",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
         // JARM is advertised when require_jarm is true.
         response_modes_supported: {
             let mut modes = vec!["query".into(), "form_post".into()];
@@ -1711,9 +1706,10 @@ pub async fn discovery(
         // token - per-tenant §9a.9, not the process default). An empty
         // array while proofs are accepted is a lie and crashes
         // registry-driven consumers (the suite indexes [0]).
-        dpop_signing_alg_values_supported: vec![
-            crate::jwks::resolve_signing_family(&profile.signing_alg).to_string(),
-        ],
+        dpop_signing_alg_values_supported: vec![crate::jwks::resolve_signing_family(
+            &profile.signing_alg,
+        )
+        .to_string()],
         authorization_response_iss_parameter_supported: profile.require_iss,
         // FAPI1-ADV/FAPI2-SP (the suite's FAPICheckDiscEndpointRequestObject
         // SigningAlgValuesSupported): the FAPI postures advertise the
@@ -1726,13 +1722,11 @@ pub async fn discovery(
         // objects sign ES256/PS256 ONLY (RS256 = the alg mandate; the
         // unsigned form = the TLS-bound relaxation stays on the
         // non-FAPI branch).
-        request_object_signing_alg_values_supported: if profile.require_par || profile.require_mtls {
+        request_object_signing_alg_values_supported: if profile.require_par || profile.require_mtls
+        {
             vec!["ES256".into(), "PS256".into()]
         } else {
-            vec![
-                crate::jwks::active_signing_alg().into(),
-                "none".into(),
-            ]
+            vec![crate::jwks::active_signing_alg().into(), "none".into()]
         },
         request_parameter_supported: true,
         request_uri_parameter_supported: true,
@@ -1785,7 +1779,11 @@ pub async fn discovery(
         token_endpoint_auth_signing_alg_values_supported: {
             let fapi2_posture = crate::fapi::FapiProfile::from_str(&profile.profile)
                 .map(|p| {
-                    matches!(p, crate::fapi::FapiProfile::Fapi20 | crate::fapi::FapiProfile::Fapi20MessageSigning)
+                    matches!(
+                        p,
+                        crate::fapi::FapiProfile::Fapi20
+                            | crate::fapi::FapiProfile::Fapi20MessageSigning
+                    )
                 })
                 .unwrap_or(false);
             if fapi2_posture {
@@ -2026,7 +2024,6 @@ async fn resolve_security_profile_inner(
     env_id: Option<Uuid>,
     scope: &str,
 ) -> SecurityProfile {
-
     // Single transaction: tenant context + org lookup + profile lookups.
     // Context must be set on the SAME connection the queries run on
     // - the RLS policies on
@@ -2476,9 +2473,27 @@ pub async fn put_security_profile_api(
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
-    let (e_par, e_mtls, e_jarm, e_dpop, e_pkce, e_hsigs, e_ji, e_iss, e_max, e_rot,
-         e_profile, e_alg, e_attest, e_anchor, e_att_iss, e_leaf, e_chain, e_crl) =
-        existing.map(|r| {
+    let (
+        e_par,
+        e_mtls,
+        e_jarm,
+        e_dpop,
+        e_pkce,
+        e_hsigs,
+        e_ji,
+        e_iss,
+        e_max,
+        e_rot,
+        e_profile,
+        e_alg,
+        e_attest,
+        e_anchor,
+        e_att_iss,
+        e_leaf,
+        e_chain,
+        e_crl,
+    ) = existing
+        .map(|r| {
             (
                 r.require_par,
                 r.require_mtls,
@@ -2579,7 +2594,9 @@ pub async fn put_security_profile_api(
         req.refresh_rotation.unwrap_or(e_rot),
         req.signing_alg.clone().unwrap_or(e_alg),
         req.allow_client_attestation.unwrap_or(e_attest),
-        req.client_attestation_trust_anchor_pem.clone().unwrap_or(e_anchor),
+        req.client_attestation_trust_anchor_pem
+            .clone()
+            .unwrap_or(e_anchor),
         req.client_attestation_issuer.clone().unwrap_or(e_att_iss),
         req.issuance_leaf_pem.clone().unwrap_or(e_leaf),
         req.issuance_chain_pem.clone().unwrap_or(e_chain),
@@ -2820,7 +2837,11 @@ async fn resolve_par_request(state: &AppState, request_uri: &str) -> Option<serd
     // within the browser interaction.
     if val.is_some() {
         let used_key = format!("auth:par-used:{key}");
-        if let Ok(Some(())) = conn.get::<_, Option<String>>(&used_key).await.map(|v| v.map(|_| ())) {
+        if let Ok(Some(())) = conn
+            .get::<_, Option<String>>(&used_key)
+            .await
+            .map(|v| v.map(|_| ()))
+        {
             tracing::debug!(par_key = %key, "PAR request_uri reused after code issuance - rejected");
             return None;
         }
@@ -2840,7 +2861,9 @@ pub async fn mark_par_used(state: &AppState, request_uri: &str) {
         .strip_prefix("urn:ietf:params:oauth:request_uri:")
         .unwrap_or(request_uri);
     let used_key = format!("auth:par-used:{key}");
-    if let Ok(conn) = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
+    if let Ok(conn) =
+        sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await
+    {
         let _: Result<(), _> = conn.set_ex(&used_key, "1", 600u64).await;
     }
 }
@@ -2985,7 +3008,14 @@ pub async fn pushed_authorization_request(
     // request parameter: a push carrying it as a form param is malformed
     // and rejects BEFORE client authentication (the suite's
     // request-uri-form-param negative expects invalid_request).
-    if req.request_uri.as_deref().map(str::trim).map(str::len).unwrap_or(0) > 0 {
+    if req
+        .request_uri
+        .as_deref()
+        .map(str::trim)
+        .map(str::len)
+        .unwrap_or(0)
+        > 0
+    {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
@@ -2996,7 +3026,14 @@ pub async fn pushed_authorization_request(
     // request parameter: a push carrying it as a form param is malformed
     // and rejects BEFORE client authentication (the suite's
     // request-uri-form-param negative expects invalid_request).
-    if req.request_uri.as_deref().map(str::trim).unwrap_or("").len() > 0 {
+    if req
+        .request_uri
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .len()
+        > 0
+    {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
@@ -3005,7 +3042,14 @@ pub async fn pushed_authorization_request(
     }
     // RFC 9126 SS2 - a pushed request without redirect_uri (and without
     // a request object supplying one) is `invalid_request`.
-    if req.redirect_uri.as_deref().unwrap_or("").is_empty() && req.request.as_deref().map(str::trim).unwrap_or("").is_empty() {
+    if req.redirect_uri.as_deref().unwrap_or("").is_empty()
+        && req
+            .request
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
@@ -3024,7 +3068,8 @@ pub async fn pushed_authorization_request(
         return Err(json_error(
             StatusCode::BAD_REQUEST,
             "invalid_request",
-            "client_assertion_type must be urn:ietf:params:oauth:client-assertion-type:jwt-bearer".into(),
+            "client_assertion_type must be urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+                .into(),
         ));
     }
 
@@ -3056,9 +3101,7 @@ pub async fn pushed_authorization_request(
         true,
     )
     .await
-    .map_err(|(status, msg)| {
-        json_error(status, "invalid_client", msg)
-    })?;
+    .map_err(|(status, msg)| json_error(status, "invalid_client", msg))?;
     // RFC 9101 §4 - the JAR-only push carries redirect_uri INSIDE the
     // request object: the effective redirect validates after the
     // overlay (the form's value wins when present).
@@ -3161,13 +3204,7 @@ pub async fn pushed_authorization_request(
         if let Some(pre_bound) = pre_bound {
             let jkt = crate::dpop::validate_and_verify_dpop(&state, &proof, "POST", &htu)
                 .await
-                .map_err(|e| {
-                    json_error(
-                        StatusCode::BAD_REQUEST,
-                        "invalid_dpop_proof",
-                        e,
-                    )
-                })?;
+                .map_err(|e| json_error(StatusCode::BAD_REQUEST, "invalid_dpop_proof", e))?;
             if jkt != pre_bound {
                 return Err(json_error(
                     StatusCode::BAD_REQUEST,
@@ -3190,11 +3227,18 @@ pub async fn pushed_authorization_request(
     // (no `request` parameter) rejects `invalid_request_object` - the
     // non-repudiation posture has no unsigned message surface.
     if crate::fapi::FapiProfile::from_str(
-        &resolve_security_profile(&state.pool, &headers, "env").await.profile,
+        &resolve_security_profile(&state.pool, &headers, "env")
+            .await
+            .profile,
     )
     .map(|p| p == crate::fapi::FapiProfile::Fapi20MessageSigning)
     .unwrap_or(false)
-        && req.request.as_deref().map(str::trim).unwrap_or("").is_empty()
+        && req
+            .request
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
     {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
@@ -3205,10 +3249,13 @@ pub async fn pushed_authorization_request(
             "FAPI2 message-signing requires a signed request object on the PAR push".into(),
         ));
     }
-    if req.request.as_deref().map(str::trim).unwrap_or("").is_empty()
-        && !crate::oauth::is_supported_response_type(
-            req.response_type.as_deref().unwrap_or(""),
-        )
+    if req
+        .request
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty()
+        && !crate::oauth::is_supported_response_type(req.response_type.as_deref().unwrap_or(""))
     {
         return Err(json_error(
             StatusCode::BAD_REQUEST,
@@ -3224,15 +3271,16 @@ pub async fn pushed_authorization_request(
     // then resolves nonce/dpop_jkt exactly as the suite pushed them).
     // RFC 9101 §4 - a JAR push may carry ALL params inside the object:
     // the effective response_type validates after the overlay.
-    let mut params_overlay: serde_json::Map<String, serde_json::Value> =
-        serde_json::Map::new();
+    let mut params_overlay: serde_json::Map<String, serde_json::Value> = serde_json::Map::new();
     if let Some(request_jwt) = req.request.as_deref().filter(|s| !s.is_empty()) {
         // The JAR's aud = the ISSUER the client saw in DISCOVERY - the
         // host-resolved issuer (x-sentin8-hostname/Host), not the static
         // platform config (multi-tenant instance).
         let issuer = resolve_issuer(&state.config, &headers);
         let resolved_profile = crate::fapi::FapiProfile::from_str(
-            &resolve_security_profile(&state.pool, &headers, "env").await.profile,
+            &resolve_security_profile(&state.pool, &headers, "env")
+                .await
+                .profile,
         );
         // (DESIGN 9a.14): the mandate table resolves from the
         // FAPI posture ONCE - no per-call-site booleans.
@@ -3248,30 +3296,28 @@ pub async fn pushed_authorization_request(
             &jar_flags,
             req.scope.as_str(),
         )
-            .await
-            .map_err(|e| {
-                // the reject's precise code rides the "<code>: <text>"
-                // head (the pairing rule's unsupported_response_type among
-                // them); unknown prefixes keep the JAR-shape default.
-                let (code, desc) = match e.split_once(": ") {
-                    Some((c, d))
-                        if matches!(
-                            c,
-                            "invalid_request"
-                                | "invalid_request_object"
-                                | "unsupported_response_type"
-                        ) =>
-                    {
-                        (c.to_string(), d.to_string())
-                    }
-                    _ => ("invalid_request_object".to_string(), e.clone()),
-                };
-                json_error(
-                    StatusCode::BAD_REQUEST,
-                    &code,
-                    format!("pushed request object rejected: {desc}"),
-                )
-            })?;
+        .await
+        .map_err(|e| {
+            // the reject's precise code rides the "<code>: <text>"
+            // head (the pairing rule's unsupported_response_type among
+            // them); unknown prefixes keep the JAR-shape default.
+            let (code, desc) = match e.split_once(": ") {
+                Some((c, d))
+                    if matches!(
+                        c,
+                        "invalid_request" | "invalid_request_object" | "unsupported_response_type"
+                    ) =>
+                {
+                    (c.to_string(), d.to_string())
+                }
+                _ => ("invalid_request_object".to_string(), e.clone()),
+            };
+            json_error(
+                StatusCode::BAD_REQUEST,
+                &code,
+                format!("pushed request object rejected: {desc}"),
+            )
+        })?;
         let effective = if jar.response_type.is_empty() {
             req.response_type.clone().unwrap_or_default()
         } else {
@@ -3326,9 +3372,7 @@ pub async fn pushed_authorization_request(
     let authorization_details = match req.authorization_details {
         Some(ref d) => Some(
             validate_authorization_details(&client.authorization_details_types, d)
-                .map_err(|e| {
-                    json_error(StatusCode::BAD_REQUEST, "invalid_request", e)
-                })?,
+                .map_err(|e| json_error(StatusCode::BAD_REQUEST, "invalid_request", e))?,
         ),
         None => None,
     };
@@ -3417,8 +3461,14 @@ async fn fragment_cell_response(
     session_token: Option<&str>,
     session_present: bool,
 ) -> Response {
-    let wants_id_token = params.response_type.split_whitespace().any(|p| p == "id_token");
-    let wants_token = params.response_type.split_whitespace().any(|p| p == "token");
+    let wants_id_token = params
+        .response_type
+        .split_whitespace()
+        .any(|p| p == "id_token");
+    let wants_token = params
+        .response_type
+        .split_whitespace()
+        .any(|p| p == "token");
     let wants_code = params.response_type.split_whitespace().any(|p| p == "code");
     let issuer2 = resolve_issuer(&state.config, headers);
     let access_token_for_hash = if wants_token {
@@ -3460,7 +3510,10 @@ async fn fragment_cell_response(
         };
         let _ = merged;
         let claims_json = serde_json::to_value(&access_claims).unwrap_or(serde_json::json!({}));
-        match state.keys.sign_value_alg(&claims_json, &profile.signing_alg) {
+        match state
+            .keys
+            .sign_value_alg(&claims_json, &profile.signing_alg)
+        {
             Ok(t) => t,
             Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         }
@@ -3495,8 +3548,14 @@ async fn fragment_cell_response(
     let name = user_row.as_ref().map(|r| {
         crate::jwt::derive_profile_name(
             r.oidc_profile.get("name").and_then(|v| v.as_str()),
-            r.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-            r.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            r.first_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            r.last_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
         )
         .unwrap_or_default()
     });
@@ -3547,16 +3606,24 @@ async fn fragment_cell_response(
                 .response_type
                 .split_whitespace()
                 .all(|p| p == "id_token")
-            || id_selection.map(|o| o.contains_key("email")).unwrap_or(false),
+            || id_selection
+                .map(|o| o.contains_key("email"))
+                .unwrap_or(false),
         name.as_deref(),
         scope_has("profile")
-            || id_selection.map(|o| o.contains_key("name")).unwrap_or(false),
+            || id_selection
+                .map(|o| o.contains_key("name"))
+                .unwrap_or(false),
         phone.as_deref(),
         scope_has("phone")
-            || id_selection.map(|o| o.contains_key("phone_number")).unwrap_or(false),
+            || id_selection
+                .map(|o| o.contains_key("phone_number"))
+                .unwrap_or(false),
         address.as_ref(),
         scope_has("address")
-            || id_selection.map(|o| o.contains_key("address")).unwrap_or(false),
+            || id_selection
+                .map(|o| o.contains_key("address"))
+                .unwrap_or(false),
         Duration::seconds(state.config.access_token_ttl_secs as i64),
         params.authorization_details.as_ref(),
         // The §5.4 profile family rides the fragment id_token as the
@@ -3639,7 +3706,11 @@ async fn fragment_cell_response(
         if let Some(ref_id) =
             register_form_post_ref(&state.config.valkey_url, &redirect, &fragment_params).await
         {
-            let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, headers), ref_id);
+            let url = format!(
+                "{}/oauth/form-post/{}",
+                resolve_issuer(&state.config, headers),
+                ref_id
+            );
             return (StatusCode::FOUND, [("location", url)]).into_response();
         }
         // registration failure keeps the fragment channel (degrade)
@@ -3818,63 +3889,64 @@ pub async fn authorize(
                     // access_denied}).
                     par_reject = Some("request_uri was issued to a different client");
                 } else {
-                // Override with PAR-stored params (authoritative source).
-                if let Some(rt) = stored.get("response_type").and_then(|v| v.as_str()) {
-                    params.response_type = rt.to_string();
-                }
-                if let Some(cid) = stored.get("client_id").and_then(|v| v.as_str()) {
-                    params.client_id = cid.to_string();
-                }
-                if let Some(ru) = stored.get("redirect_uri").and_then(|v| v.as_str()) {
-                    params.redirect_uri = ru.to_string();
-                }
-                if let Some(sc) = stored.get("scope").and_then(|v| v.as_str()) {
-                    params.scope = sc.to_string();
-                }
-                if let Some(st) = stored.get("state").and_then(|v| v.as_str()) {
-                    params.state = st.to_string();
-                }
-                if let Some(cc) = stored.get("code_challenge").and_then(|v| v.as_str()) {
-                    params.code_challenge = Some(cc.to_string());
-                }
-                if let Some(ccm) = stored.get("code_challenge_method").and_then(|v| v.as_str()) {
-                    params.code_challenge_method = Some(ccm.to_string());
-                }
-                if let Some(rm) = stored.get("response_mode").and_then(|v| v.as_str()) {
-                    params.response_mode = Some(rm.to_string());
-                }
-                if let Some(n) = stored.get("nonce").and_then(|v| v.as_str()) {
-                    params.nonce = Some(n.to_string());
-                }
-                if let Some(r) = stored.get("resource").and_then(|v| v.as_str()) {
-                    params.resource = Some(r.to_string());
-                }
-                // RFC 9449 - the pre-registered DPoP key thumbprint
-                // (pushed on PAR / inline on authorize) binds the token's
-                // cnf.jkt when the request itself carries no live DPoP
-                // proof (the PAR-resolution path).
-                if let Some(j) = stored
-                    .get("dpop_jkt")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    params.dpop_jkt = Some(j.to_string());
-                }
-                params.par_key = Some(request_uri.to_string());
-                // - RAR: the PAR record is the authoritative
-                // source (validated at push time); overlay verbatim.
-                if let Some(ad) = stored.get("authorization_details") {
-                    if !ad.is_null() {
-                        params.authorization_details = Some(ad.clone());
+                    // Override with PAR-stored params (authoritative source).
+                    if let Some(rt) = stored.get("response_type").and_then(|v| v.as_str()) {
+                        params.response_type = rt.to_string();
                     }
-                }
-                // DESIGN §9a.11 - acr_values overlay too (PAR-stored are
-                // authoritative).
-                if let Some(a) = stored.get("acr_values").and_then(|v| v.as_str()) {
-                    if !a.trim().is_empty() {
-                        params.acr = Some(a.to_string());
+                    if let Some(cid) = stored.get("client_id").and_then(|v| v.as_str()) {
+                        params.client_id = cid.to_string();
                     }
-                }
+                    if let Some(ru) = stored.get("redirect_uri").and_then(|v| v.as_str()) {
+                        params.redirect_uri = ru.to_string();
+                    }
+                    if let Some(sc) = stored.get("scope").and_then(|v| v.as_str()) {
+                        params.scope = sc.to_string();
+                    }
+                    if let Some(st) = stored.get("state").and_then(|v| v.as_str()) {
+                        params.state = st.to_string();
+                    }
+                    if let Some(cc) = stored.get("code_challenge").and_then(|v| v.as_str()) {
+                        params.code_challenge = Some(cc.to_string());
+                    }
+                    if let Some(ccm) = stored.get("code_challenge_method").and_then(|v| v.as_str())
+                    {
+                        params.code_challenge_method = Some(ccm.to_string());
+                    }
+                    if let Some(rm) = stored.get("response_mode").and_then(|v| v.as_str()) {
+                        params.response_mode = Some(rm.to_string());
+                    }
+                    if let Some(n) = stored.get("nonce").and_then(|v| v.as_str()) {
+                        params.nonce = Some(n.to_string());
+                    }
+                    if let Some(r) = stored.get("resource").and_then(|v| v.as_str()) {
+                        params.resource = Some(r.to_string());
+                    }
+                    // RFC 9449 - the pre-registered DPoP key thumbprint
+                    // (pushed on PAR / inline on authorize) binds the token's
+                    // cnf.jkt when the request itself carries no live DPoP
+                    // proof (the PAR-resolution path).
+                    if let Some(j) = stored
+                        .get("dpop_jkt")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        params.dpop_jkt = Some(j.to_string());
+                    }
+                    params.par_key = Some(request_uri.to_string());
+                    // - RAR: the PAR record is the authoritative
+                    // source (validated at push time); overlay verbatim.
+                    if let Some(ad) = stored.get("authorization_details") {
+                        if !ad.is_null() {
+                            params.authorization_details = Some(ad.clone());
+                        }
+                    }
+                    // DESIGN §9a.11 - acr_values overlay too (PAR-stored are
+                    // authoritative).
+                    if let Some(a) = stored.get("acr_values").and_then(|v| v.as_str()) {
+                        if !a.trim().is_empty() {
+                            params.acr = Some(a.to_string());
+                        }
+                    }
                 }
             }
             None => {
@@ -3923,7 +3995,9 @@ pub async fn authorize(
     };
     if let Some(ref request_jwt) = jar_jwt {
         let resolved_profile = crate::fapi::FapiProfile::from_str(
-            &resolve_security_profile(&state.pool, &headers, "env").await.profile,
+            &resolve_security_profile(&state.pool, &headers, "env")
+                .await
+                .profile,
         );
         // (DESIGN 9a.14): the mandate table resolves from the FAPI
         // posture ONCE - no per-call-site booleans. The nonce gate reads
@@ -3950,11 +4024,7 @@ pub async fn authorize(
                     // match it EXACTLY (a mismatch is a parameter-forgery
                     // mix - reject with invalid_request). When the outer
                     // one is absent it is fine (the object's value wins).
-                    if let Some(outer) = q
-                        .redirect_uri
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                    {
+                    if let Some(outer) = q.redirect_uri.as_deref().filter(|s| !s.is_empty()) {
                         if outer != jar.redirect_uri {
                             return (
                                 StatusCode::BAD_REQUEST,
@@ -4126,7 +4196,10 @@ pub async fn authorize(
     );
     let response_type_invalid = !is_supported_response_type(&params.response_type)
         || (fapi2_code_only
-            && params.response_type.split_whitespace().ne(std::iter::once("code").collect::<Vec<&str>>()));
+            && params
+                .response_type
+                .split_whitespace()
+                .ne(std::iter::once("code").collect::<Vec<&str>>()));
 
     // Validate PKCE if code_challenge is present. S256-only (RFC 7636
     // §4.2 - the 'plain' method is out of the FAPI/our posture): the
@@ -4168,10 +4241,11 @@ pub async fn authorize(
     // (DESIGN §9a.22) - the suite's PKCE-negative family reads the
     // CALLBACK (EnsurePARInvalidRequestError); the inline 400 stays only
     // for the pre-validated client case.
-    let pkce_missing = profile.require_pkce
-        && params.code_challenge.as_deref().unwrap_or("").is_empty();
+    let pkce_missing =
+        profile.require_pkce && params.code_challenge.as_deref().unwrap_or("").is_empty();
     if pkce_missing {
-        deferred_pkce_reject = Some("PKCE code_challenge is required by the active security profile".to_string());
+        deferred_pkce_reject =
+            Some("PKCE code_challenge is required by the active security profile".to_string());
     }
 
     // (FAPI 1.0 Advanced §5.2.3.2, DESIGN §9a.3) - the `resource`
@@ -4179,8 +4253,7 @@ pub async fn authorize(
     // resource indicators postdate the profile; the conformance suite
     // requires the OP to reject it under fapi_1_advanced). FAPI 2.0
     // permits it (and mints aud-bound tokens from it, SEC-).
-    if !params.resource.as_deref().unwrap_or("").is_empty()
-        && profile.profile == "fapi_1_advanced"
+    if !params.resource.as_deref().unwrap_or("").is_empty() && profile.profile == "fapi_1_advanced"
     {
         return (
             StatusCode::BAD_REQUEST,
@@ -4259,8 +4332,7 @@ pub async fn authorize(
     // the suite's ExpectRedirectUriMissingErrorPage module demands the
     // page - the sentinel falls through to the registered check as
     // missing.
-    let jar_redirect_uri_omitted =
-        params.redirect_uri == "__jar_missing_redirect_uri__";
+    let jar_redirect_uri_omitted = params.redirect_uri == "__jar_missing_redirect_uri__";
     if jar_redirect_uri_omitted {
         params.redirect_uri.clear();
     }
@@ -4353,7 +4425,9 @@ pub async fn authorize(
                     Some(&params.state)
                 },
             );
-            if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+            if let Ok(jwt) =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+            {
                 let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
@@ -4396,7 +4470,9 @@ pub async fn authorize(
                     Some(&params.state)
                 },
             );
-            if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+            if let Ok(jwt) =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+            {
                 let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
@@ -4438,7 +4514,11 @@ pub async fn authorize(
             if let Some(ref_id) =
                 register_form_post_ref(&state.config.valkey_url, &params.redirect_uri, &pairs).await
             {
-                let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                let url = format!(
+                    "{}/oauth/form-post/{}",
+                    resolve_issuer(&state.config, &headers),
+                    ref_id
+                );
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
@@ -4462,7 +4542,9 @@ pub async fn authorize(
                     Some(&params.state)
                 },
             );
-            if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+            if let Ok(jwt) =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+            {
                 let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
@@ -4490,8 +4572,16 @@ pub async fn authorize(
     // or through the one-time HTML form for the form_post family (no
     // error in the URL query - CheckCallbackHttpMethodIsPost).
     if crate::oauth::is_fragment_response(&params.response_type)
-        && params.response_type.split_whitespace().any(|p| p == "id_token")
-        && params.nonce.as_deref().map(str::trim).unwrap_or("").is_empty()
+        && params
+            .response_type
+            .split_whitespace()
+            .any(|p| p == "id_token")
+        && params
+            .nonce
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
     {
         if is_form_post_flow(params.response_mode.as_deref(), &profile.profile) {
             let pairs: Vec<(&str, String)> = vec![
@@ -4505,7 +4595,11 @@ pub async fn authorize(
             if let Some(ref_id) =
                 register_form_post_ref(&state.config.valkey_url, &params.redirect_uri, &pairs).await
             {
-                let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                let url = format!(
+                    "{}/oauth/form-post/{}",
+                    resolve_issuer(&state.config, &headers),
+                    ref_id
+                );
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
@@ -4532,7 +4626,11 @@ pub async fn authorize(
             if let Some(ref_id) =
                 register_form_post_ref(&state.config.valkey_url, &params.redirect_uri, &pairs).await
             {
-                let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                let url = format!(
+                    "{}/oauth/form-post/{}",
+                    resolve_issuer(&state.config, &headers),
+                    ref_id
+                );
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
@@ -4564,7 +4662,9 @@ pub async fn authorize(
                     Some(&params.state)
                 },
             );
-            if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+            if let Ok(jwt) =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+            {
                 let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
@@ -4670,12 +4770,11 @@ pub async fn authorize(
     }
 
     // Session state for the silent/max_age decision (cookie or bearer).
-    let existing_session = crate::handlers::extract_session_token(&headers)
-        .and_then(|tok| {
-            // Synchronous lookup is not possible here; mark presence and
-            // let the async check below validate it.
-            Some(tok)
-        });
+    let existing_session = crate::handlers::extract_session_token(&headers).and_then(|tok| {
+        // Synchronous lookup is not possible here; mark presence and
+        // let the async check below validate it.
+        Some(tok)
+    });
     let mut session_is_fresh_enough = false;
     let mut session_user: Option<Uuid> = None;
     // OIDC Core §2: `auth_time` = the time of the user's last authentication
@@ -4688,10 +4787,7 @@ pub async fn authorize(
                 let age_secs = chrono::Utc::now()
                     .signed_duration_since(sess.created_at)
                     .num_seconds();
-                let max_age_ok = q
-                    .max_age
-                    .map(|m| age_secs <= m)
-                    .unwrap_or(true);
+                let max_age_ok = q.max_age.map(|m| age_secs <= m).unwrap_or(true);
                 if max_age_ok {
                     session_is_fresh_enough = true;
                     session_user = Some(sess.user_id);
@@ -4721,7 +4817,10 @@ pub async fn authorize(
                 url.push_str(&format!("&state={}", urlencode(&params.state)));
             }
             if profile.require_iss {
-                url.push_str(&format!("&iss={}", urlencode(&resolve_issuer(&state.config, &headers))));
+                url.push_str(&format!(
+                    "&iss={}",
+                    urlencode(&resolve_issuer(&state.config, &headers))
+                ));
             }
             // JARM wraps authorization errors too (response_mode=jwt).
             if profile.require_jarm && mode.as_deref() == Some("jwt") {
@@ -4730,9 +4829,15 @@ pub async fn authorize(
                     &params.client_id,
                     err.as_str(),
                     Some(desc.as_str()),
-                    if params.state.is_empty() { None } else { Some(&params.state) },
+                    if params.state.is_empty() {
+                        None
+                    } else {
+                        Some(&params.state)
+                    },
                 );
-                if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+                if let Ok(jwt) =
+                    crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+                {
                     let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                     return (StatusCode::FOUND, [("location", url)]).into_response();
                 }
@@ -4757,10 +4862,18 @@ pub async fn authorize(
                     ("error_description", desc.to_string()),
                     ("state", urlencode(&params.state)),
                 ];
-                if let Some(ref_id) =
-                    register_form_post_ref(&state.config.valkey_url, &params.redirect_uri.clone(), &pairs).await
+                if let Some(ref_id) = register_form_post_ref(
+                    &state.config.valkey_url,
+                    &params.redirect_uri.clone(),
+                    &pairs,
+                )
+                .await
                 {
-                    let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                    let url = format!(
+                        "{}/oauth/form-post/{}",
+                        resolve_issuer(&state.config, &headers),
+                        ref_id
+                    );
                     return (StatusCode::FOUND, [("location", url)]).into_response();
                 }
             }
@@ -4814,21 +4927,24 @@ pub async fn authorize(
             // silent path).
             "response_type": params.response_type,
         });
-        let valkey_conn =
-            match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    return (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(serde_json::json!({
-                            "error": "server_error",
-                            "error_description": format!("valkey unavailable: {e}")
-                        })),
-                    )
-                        .into_response();
-                }
-            };
+        let valkey_conn = match sentin8::middleware::valkey_client(
+            &state.config.valkey_url,
+            "sentin8:auth",
+        )
+        .await
+        {
+            Ok(c) => c,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({
+                        "error": "server_error",
+                        "error_description": format!("valkey unavailable: {e}")
+                    })),
+                )
+                    .into_response();
+            }
+        };
         let set_result: Result<(), _> = valkey_conn
             .set_ex(&code_key, code_data.to_string(), 600)
             .await;
@@ -4855,8 +4971,16 @@ pub async fn authorize(
         // (OAuth-). The code-only cell keeps the query encoding.
         if crate::oauth::is_fragment_response(&params.response_type) {
             return fragment_cell_response(
-                &state, &headers, &params, &profile, user_id, env_id, &code,
-                session_auth_time, existing_session.as_deref(), session_user.is_some(),
+                &state,
+                &headers,
+                &params,
+                &profile,
+                user_id,
+                env_id,
+                &code,
+                session_auth_time,
+                existing_session.as_deref(),
+                session_user.is_some(),
             )
             .await;
         }
@@ -4866,7 +4990,10 @@ pub async fn authorize(
             &[("state", urlencode(&params.state))],
         );
         if profile.require_iss {
-            url.push_str(&format!("&iss={}", urlencode(&resolve_issuer(&state.config, &headers))));
+            url.push_str(&format!(
+                "&iss={}",
+                urlencode(&resolve_issuer(&state.config, &headers))
+            ));
         }
         // OIDC Session Management (design 9a.26): the signed-in user's
         // session_state rides the code response too.
@@ -4890,7 +5017,11 @@ pub async fn authorize(
             if let Some(ref_id) =
                 register_form_post_ref(&state.config.valkey_url, &redirect, &pairs).await
             {
-                let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                let url = format!(
+                    "{}/oauth/form-post/{}",
+                    resolve_issuer(&state.config, &headers),
+                    ref_id
+                );
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
@@ -4899,9 +5030,15 @@ pub async fn authorize(
                 &resolve_issuer(&state.config, &headers),
                 &params.client_id,
                 &code,
-                if params.state.is_empty() { None } else { Some(&params.state) },
+                if params.state.is_empty() {
+                    None
+                } else {
+                    Some(&params.state)
+                },
             );
-            if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
+            if let Ok(jwt) =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+            {
                 let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
@@ -4919,11 +5056,7 @@ pub async fn authorize(
     // through the login form mints a second session and a different
     // auth_time silently). The form only serves: no session, a stale
     // max_age session, or an explicit prompt=login.
-    if session_is_fresh_enough
-        && session_user.is_some()
-        && !force_login
-        && silent_only
-    {
+    if session_is_fresh_enough && session_user.is_some() && !force_login && silent_only {
         // handled by the silent branch above (prompt=none only)
     }
     if session_is_fresh_enough && !force_login && !consent_required {
@@ -4971,10 +5104,9 @@ pub async fn authorize(
             if let Ok(valkey_conn) =
                 sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await
             {
-
-        if let Some(pk) = params.par_key.as_deref().filter(|s| !s.is_empty()) {
-            mark_par_used(&state, pk).await;
-        }
+                if let Some(pk) = params.par_key.as_deref().filter(|s| !s.is_empty()) {
+                    mark_par_used(&state, pk).await;
+                }
                 let set_result: Result<(), _> = valkey_conn
                     .set_ex(&code_key, code_data.to_string(), 600)
                     .await;
@@ -4991,8 +5123,16 @@ pub async fn authorize(
                     // rejects a query-channel code for them).
                     if crate::oauth::is_fragment_response(&params.response_type) {
                         return fragment_cell_response(
-                            &state, &headers, &params, &profile, user_id, env_id, &code,
-                            Some(sess.created_at.timestamp()), Some(sess.token_id.as_str()), true,
+                            &state,
+                            &headers,
+                            &params,
+                            &profile,
+                            user_id,
+                            env_id,
+                            &code,
+                            Some(sess.created_at.timestamp()),
+                            Some(sess.token_id.as_str()),
+                            true,
                         )
                         .await;
                     }
@@ -5002,7 +5142,10 @@ pub async fn authorize(
                         &[("state", urlencode(&params.state))],
                     );
                     if profile.require_iss {
-                        url.push_str(&format!("&iss={}", urlencode(&resolve_issuer(&state.config, &headers))));
+                        url.push_str(&format!(
+                            "&iss={}",
+                            urlencode(&resolve_issuer(&state.config, &headers))
+                        ));
                     }
                     // The form_post family (design §9a.25).
                     if is_form_post_flow(params.response_mode.as_deref(), &profile.profile) {
@@ -5012,9 +5155,14 @@ pub async fn authorize(
                             ("state", urlencode(&params.state)),
                         ];
                         if let Some(ref_id) =
-                            register_form_post_ref(&state.config.valkey_url, &redirect, &pairs).await
+                            register_form_post_ref(&state.config.valkey_url, &redirect, &pairs)
+                                .await
                         {
-                            let url = format!("{}/oauth/form-post/{}", resolve_issuer(&state.config, &headers), ref_id);
+                            let url = format!(
+                                "{}/oauth/form-post/{}",
+                                resolve_issuer(&state.config, &headers),
+                                ref_id
+                            );
                             return (StatusCode::FOUND, [("location", url)]).into_response();
                         }
                     }
@@ -5025,8 +5173,13 @@ pub async fn authorize(
                             &code,
                             Some(&params.state),
                         );
-                        if let Ok(jwt) = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg) {
-                            let url = crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
+                        if let Ok(jwt) = crate::jarm::sign_jarm_jwt(
+                            &state.keys,
+                            &jarm_claims,
+                            &profile.signing_alg,
+                        ) {
+                            let url =
+                                crate::jarm::build_jarm_redirect_url(&params.redirect_uri, &jwt);
                             return (StatusCode::FOUND, [("location", url)]).into_response();
                         }
                     }
@@ -5107,7 +5260,11 @@ pub async fn authorize(
         let memo_key = format!("auth:authz-jkt:{}", params.state);
         match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
             Ok(conn) => {
-                if let Err(e) = conn.set_ex(&memo_key, j.to_string(), 600u64).await.map(|_: ()| ()) {
+                if let Err(e) = conn
+                    .set_ex(&memo_key, j.to_string(), 600u64)
+                    .await
+                    .map(|_: ()| ())
+                {
                     tracing::warn!(error = %e, "authz-jkt memo write failed");
                 }
             }
@@ -5323,10 +5480,15 @@ pub async fn authorize_continue(
                 &req.client_id,
                 "access_denied",
                 None,
-                if req.state.is_empty() { None } else { Some(&req.state) },
+                if req.state.is_empty() {
+                    None
+                } else {
+                    Some(&req.state)
+                },
             );
-            let jarm_jwt = crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            let jarm_jwt =
+                crate::jarm::sign_jarm_jwt(&state.keys, &jarm_claims, &profile.signing_alg)
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
             return Ok(Json(serde_json::json!({
                 "redirect_url": crate::jarm::build_jarm_redirect_url(&req.redirect_uri, &jarm_jwt)
             }))
@@ -5348,9 +5510,7 @@ pub async fn authorize_continue(
         // EVERY response - the DENY error included - in the URL
         // FRAGMENT (RejectErrorInUrlQuery on the user-rejects module);
         // the query channel serves the code-only cells only.
-        if crate::oauth::is_fragment_response(
-            req.response_type.as_deref().unwrap_or("code"),
-        ) {
+        if crate::oauth::is_fragment_response(req.response_type.as_deref().unwrap_or("code")) {
             url = build_callback_fragment_url(
                 &req.redirect_uri,
                 "error=access_denied",
@@ -5462,10 +5622,7 @@ pub async fn authorize_continue(
     // consent hop drops `par_key` - the state-keyed memo carries it,
     // auth DESIGN §9a.21); using `req.par_key` alone left the used-key
     // unset and the reuse-after-outcome negative never rejected.
-    if let Some(pk) = interaction_par_key
-        .as_deref()
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(pk) = interaction_par_key.as_deref().filter(|s| !s.is_empty()) {
         mark_par_used(&state, pk).await;
     }
     let valkey_conn = sentin8::middleware::valkey_client(valkey_url, "sentin8:auth")
@@ -5485,7 +5642,10 @@ pub async fn authorize_continue(
     // Build the redirect URL with code + state.
     // (RFC 9207) - include `iss` parameter when require_iss is true.
     let iss_param = if profile.require_iss {
-        format!("&iss={}", urlencode(&resolve_issuer(&state.config, &headers)))
+        format!(
+            "&iss={}",
+            urlencode(&resolve_issuer(&state.config, &headers))
+        )
     } else {
         String::new()
     };
@@ -5539,9 +5699,14 @@ pub async fn authorize_continue(
     // (OAuth-). The id_token mints NOW (not at an exchange - there
     // is none for members without `code`); the access_token member (the
     // `token` cells) mints a bearer token bound to this grant.
-    let cell_response_type = req.response_type.clone().unwrap_or_else(|| "code".to_string());
+    let cell_response_type = req
+        .response_type
+        .clone()
+        .unwrap_or_else(|| "code".to_string());
     let response_url = if crate::oauth::is_fragment_response(&cell_response_type) {
-        let wants_id_token = cell_response_type.split_whitespace().any(|p| p == "id_token");
+        let wants_id_token = cell_response_type
+            .split_whitespace()
+            .any(|p| p == "id_token");
         let wants_token = cell_response_type.split_whitespace().any(|p| p == "token");
         let wants_code = cell_response_type.split_whitespace().any(|p| p == "code");
         let issuer = resolve_issuer(&state.config, &headers);
@@ -5574,8 +5739,14 @@ pub async fn authorize_continue(
         let name = user_row.as_ref().map(|r| {
             crate::jwt::derive_profile_name(
                 r.oidc_profile.get("name").and_then(|v| v.as_str()),
-                r.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-                r.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                r.first_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                r.last_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
             )
             .unwrap_or_default()
         });
@@ -5621,8 +5792,7 @@ pub async fn authorize_continue(
                     .and_then(|c| c.get("userinfo"))
                     .and_then(|v| v.as_object());
                 if let Some(sel) = selection.filter(|o| !o.is_empty()) {
-                    access_claims.userinfo_claims =
-                        Some(sel.keys().cloned().collect::<Vec<_>>());
+                    access_claims.userinfo_claims = Some(sel.keys().cloned().collect::<Vec<_>>());
                 }
             }
             match state.keys.sign_value_alg(
@@ -5678,22 +5848,32 @@ pub async fn authorize_continue(
                 .split_whitespace()
                 .all(|p| p == "id_token")
                 && scope_has("email")
-                || id_selection.map(|o| o.contains_key("email")).unwrap_or(false),
+                || id_selection
+                    .map(|o| o.contains_key("email"))
+                    .unwrap_or(false),
             name.as_deref(),
             scope_has("profile")
-                || id_selection.map(|o| o.contains_key("name")).unwrap_or(false),
+                || id_selection
+                    .map(|o| o.contains_key("name"))
+                    .unwrap_or(false),
             phone.as_deref(),
             scope_has("phone")
-                || id_selection.map(|o| o.contains_key("phone_number")).unwrap_or(false),
+                || id_selection
+                    .map(|o| o.contains_key("phone_number"))
+                    .unwrap_or(false),
             address.as_ref(),
             scope_has("address")
-                || id_selection.map(|o| o.contains_key("address")).unwrap_or(false),
+                || id_selection
+                    .map(|o| o.contains_key("address"))
+                    .unwrap_or(false),
             Duration::seconds(state.config.access_token_ttl_secs as i64),
             req.authorization_details.as_ref(),
             profile_overlay.as_ref(),
             // OIDC Core §3.1.2.1 (the acr echo): ONE of the requested
             // acr_values (the suite's AcrValues membership check).
-            req.acr_values.as_deref().and_then(|raw| raw.split_whitespace().next()),
+            req.acr_values
+                .as_deref()
+                .and_then(|raw| raw.split_whitespace().next()),
         );
         let mut id_claims = id_claims;
         if wants_code {
@@ -5732,7 +5912,14 @@ pub async fn authorize_continue(
         // session_state rides the continue response.
         {
             let salt = session_salt_from_issuer(&resolve_issuer(&state.config, &headers));
-            fragment_params.push(("session_state", urlencode(&session_state_value(&req.client_id, &req.session_token, &salt))));
+            fragment_params.push((
+                "session_state",
+                urlencode(&session_state_value(
+                    &req.client_id,
+                    &req.session_token,
+                    &salt,
+                )),
+            ));
         }
         if profile.require_iss {
             fragment_params.push(("iss", urlencode(&issuer)));
@@ -5771,10 +5958,8 @@ pub async fn authorize_continue(
         // FormUrlEncoded - no code/error in the URL query).
         if is_form_post_flow(req.response_mode.as_deref(), &profile.profile) {
             let redirect = req.redirect_uri.clone();
-            let pairs: Vec<(&str, String)> = vec![
-                ("code", urlencode(&code)),
-                ("state", urlencode(&req.state)),
-            ];
+            let pairs: Vec<(&str, String)> =
+                vec![("code", urlencode(&code)), ("state", urlencode(&req.state))];
             if let Some(ref_id) =
                 register_form_post_ref(&state.config.valkey_url, &redirect, &pairs).await
             {
@@ -6080,11 +6265,10 @@ pub async fn token(
     // (RemoveMTLSCertificates strips the cert AND the proof) reads the
     // 4xx. The cert-present happy path (cert-auth cells AND the pk/mtls
     // cells riding the cert at TLS) is untouched.
-    let presented_cert =
-        client.cert_thumbprint.is_some()
-            || crate::mtls::extract_mtls_identity(&headers)
-                .map(|(t, _)| !t.is_empty())
-                .unwrap_or(false);
+    let presented_cert = client.cert_thumbprint.is_some()
+        || crate::mtls::extract_mtls_identity(&headers)
+            .map(|(t, _)| !t.is_empty())
+            .unwrap_or(false);
     if client.sender_constrain == "mtls" && !presented_cert {
         return Err(TokenError::OAuth(OAuthTokenError::with_desc(
             StatusCode::BAD_REQUEST,
@@ -6224,7 +6408,9 @@ async fn handle_code_exchange(
         let (gid, eid) = mark.split_once('|').unwrap_or((mark, ""));
         let env = uuid::Uuid::parse_str(eid).unwrap_or(sentin8::config::SYSTEM_ENV_ID);
         let _ = crate::grants::revoke_by_id(state, env, gid).await;
-        let _ = valkey_conn.del::<_, ()>(format!("auth:burnedcode:{code}")).await;
+        let _ = valkey_conn
+            .del::<_, ()>(format!("auth:burnedcode:{code}"))
+            .await;
         return Err(TokenError::OAuth(OAuthTokenError::with_desc(
             StatusCode::BAD_REQUEST,
             "invalid_grant",
@@ -6260,9 +6446,7 @@ async fn handle_code_exchange(
     // never mints tokens; an absent `iat` (malformed record) fails too.
     const AUTH_CODE_LIFETIME_SECS: i64 = 60;
     let issued_at = code_data["iat"].as_i64().unwrap_or(0);
-    if issued_at <= 0
-        || chrono::Utc::now().timestamp() - issued_at > AUTH_CODE_LIFETIME_SECS
-    {
+    if issued_at <= 0 || chrono::Utc::now().timestamp() - issued_at > AUTH_CODE_LIFETIME_SECS {
         tracing::warn!(
             issued_at,
             now = chrono::Utc::now().timestamp(),
@@ -6367,10 +6551,7 @@ async fn handle_code_exchange(
         .cloned();
     // OIDC Core §5.5 claims request (DESIGN §9a.3) - carried from
     // authorize; the ID-token mint applies it below.
-    let claims_request = code_data
-        .get("claims")
-        .filter(|d| !d.is_null())
-        .cloned();
+    let claims_request = code_data.get("claims").filter(|d| !d.is_null()).cloned();
 
     // Look up the user's email + name + phone/address data (ID-token
     // claims; §9a.4 - the phone/address families are minted only when
@@ -6407,8 +6588,14 @@ async fn handle_code_exchange(
     let name = user_row.as_ref().map(|r| {
         crate::jwt::derive_profile_name(
             r.oidc_profile.get("name").and_then(|v| v.as_str()),
-            r.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-            r.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+            r.first_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
+            r.last_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty()),
         )
         .unwrap_or_default()
     });
@@ -6422,17 +6609,15 @@ async fn handle_code_exchange(
         )
     });
     let phone = user_row.as_ref().and_then(|r| r.phone.clone());
-    let address = user_row
-        .as_ref()
-        .and_then(|r| {
-            crate::jwt::build_address_claim(
-                r.street_address.as_deref(),
-                r.locality.as_deref(),
-                r.region.as_deref(),
-                r.postal_code.as_deref(),
-                r.country.as_deref(),
-            )
-        });
+    let address = user_row.as_ref().and_then(|r| {
+        crate::jwt::build_address_claim(
+            r.street_address.as_deref(),
+            r.locality.as_deref(),
+            r.region.as_deref(),
+            r.postal_code.as_deref(),
+            r.country.as_deref(),
+        )
+    });
 
     // Merge group permissions into scope .
     let role_scopes = crate::handlers::fetch_role_scopes(&state.pool, user_id)
@@ -6477,8 +6662,7 @@ async fn handle_code_exchange(
             .and_then(|c| c.get("userinfo"))
             .and_then(|v| v.as_object());
         if let Some(sel) = selection.filter(|o| !o.is_empty()) {
-            access_claims.userinfo_claims =
-                Some(sel.keys().cloned().collect::<Vec<_>>());
+            access_claims.userinfo_claims = Some(sel.keys().cloned().collect::<Vec<_>>());
         }
     }
     // DPoP sender-constraining (`cnf.jkt`). The live proof's key
@@ -6490,7 +6674,11 @@ async fn handle_code_exchange(
     // (the pushed request object's binding): a mismatched proof means the
     // sender is NOT the request's key holder - reject with
     // invalid_dpop_proof (RFC 9449 SS10.1 / the suite's jkt-mismatch pair).
-    if let Some(pre_bound) = code_data.get("dpop_jkt").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+    if let Some(pre_bound) = code_data
+        .get("dpop_jkt")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
         match dpop_jkt {
             Some(live) if live != pre_bound => {
                 // RFC 9449 Section 10.1 (.1): the pre-bound
@@ -6639,11 +6827,7 @@ async fn handle_code_exchange(
         let _: Result<(), _> = vc
             .set_ex(
                 format!("auth:burnedcode:{code}"),
-                format!(
-                    "{}|{}",
-                    grant_id.clone().unwrap_or_default(),
-                    env_id
-                ),
+                format!("{}|{}", grant_id.clone().unwrap_or_default(), env_id),
                 600,
             )
             .await;
@@ -6703,7 +6887,12 @@ async fn handle_code_exchange(
     let access_token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&access_claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&access_claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -6713,8 +6902,10 @@ async fn handle_code_exchange(
         // signing (none = the unsigned OIDC form; the Dynamic-OP plan's
         // oidcc-idtoken-unsigned module drives it). Access/refresh tokens
         // keep the profile family.
-        let id_signing_alg: String =
-            client.id_token_signed_response_alg.clone().unwrap_or_else(|| signing_alg.clone());
+        let id_signing_alg: String = client
+            .id_token_signed_response_alg
+            .clone()
+            .unwrap_or_else(|| signing_alg.clone());
         // DESIGN §9a.11 - email rides the ID token ONLY when the §5.5
         // claims request selects it (the scope-consented copy lives in
         // userinfo); unknown-selection = no user claims in the token.
@@ -6759,16 +6950,19 @@ async fn handle_code_exchange(
             auth_time,
             &access_token,
             email.as_deref(),
-            scope.split_whitespace().any(|s| s == "email")
-                && wants_email_in_id_token,
+            scope.split_whitespace().any(|s| s == "email") && wants_email_in_id_token,
             name.as_deref(),
             false, // profile family rides the extra-claims overlay above
             phone.as_deref(),
             scope.split_whitespace().any(|s| s == "phone")
-                && id_selection.map(|o| o.contains_key("phone_number")).unwrap_or(false),
+                && id_selection
+                    .map(|o| o.contains_key("phone_number"))
+                    .unwrap_or(false),
             address.as_ref(),
             scope.split_whitespace().any(|s| s == "address")
-                && id_selection.map(|o| o.contains_key("address")).unwrap_or(false),
+                && id_selection
+                    .map(|o| o.contains_key("address"))
+                    .unwrap_or(false),
             Duration::seconds(state.config.access_token_ttl_secs as i64),
             authorization_details.as_ref(),
             profile_extra.as_ref(),
@@ -6801,10 +6995,11 @@ async fn handle_code_exchange(
         // session-managing RP - an unrequested sid rides as an
         // unexpected claim in every other family's id_token profile
         // checks, e.g. the FAPI2 known-claims whitelist).
-        if client.backchannel_logout_uri.is_some()
-            || client.frontchannel_logout_uri.is_some()
-        {
-            if let Some(sid) = code_data["session_token"].as_str().filter(|s| !s.is_empty()) {
+        if client.backchannel_logout_uri.is_some() || client.frontchannel_logout_uri.is_some() {
+            if let Some(sid) = code_data["session_token"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+            {
                 id_claims["sid"] = serde_json::json!(sid);
             }
         }
@@ -6824,17 +7019,14 @@ async fn handle_code_exchange(
             let wants_phone = selection.get("phone_number").is_some();
             let wants_address = selection.get("address").is_some();
             if !wants_email && !selection.is_empty() {
-                id_claims
-                    .as_object_mut()
-                    .map(|o| o.remove("email"))
-                    .and(id_claims
+                id_claims.as_object_mut().map(|o| o.remove("email")).and(
+                    id_claims
                         .as_object_mut()
-                        .map(|o| o.remove("email_verified")));
+                        .map(|o| o.remove("email_verified")),
+                );
             }
             if !wants_name && !selection.is_empty() {
-                id_claims
-                    .as_object_mut()
-                    .map(|o| o.remove("name"));
+                id_claims.as_object_mut().map(|o| o.remove("name"));
             }
             // DESIGN §9a.4 - the phone/address families narrow under the
             // same §5.5 selection rule as email/name.
@@ -6842,14 +7034,14 @@ async fn handle_code_exchange(
                 id_claims
                     .as_object_mut()
                     .map(|o| o.remove("phone_number"))
-                    .and(id_claims
-                        .as_object_mut()
-                        .map(|o| o.remove("phone_number_verified")));
+                    .and(
+                        id_claims
+                            .as_object_mut()
+                            .map(|o| o.remove("phone_number_verified")),
+                    );
             }
             if !wants_address && !selection.is_empty() {
-                id_claims
-                    .as_object_mut()
-                    .map(|o| o.remove("address"));
+                id_claims.as_object_mut().map(|o| o.remove("address"));
             }
         }
         // eKYC-IDA `verified_claims` (OIDC eKYC-IDA §5, DESIGN §9a.7) -
@@ -6878,12 +7070,8 @@ async fn handle_code_exchange(
             .ok()
             .flatten();
             if let Some((cred_type, data, issued_epoch)) = row {
-                id_claims["verified_claims"] = crate::jwt::build_verified_claims(
-                    "sentin8",
-                    &cred_type,
-                    &data,
-                    issued_epoch,
-                );
+                id_claims["verified_claims"] =
+                    crate::jwt::build_verified_claims("sentin8", &cred_type, &data, issued_epoch);
             }
         }
         state
@@ -6909,7 +7097,9 @@ async fn handle_code_exchange(
     // 10.3 binding a later refresh request must re-present (the suite's
     // different-instance-key negative).
     let refresh_token = if crate::fapi::unconditional_refresh_posture(
-        &resolve_security_profile(&state.pool, &headers, "env").await.profile,
+        &resolve_security_profile(&state.pool, &headers, "env")
+            .await
+            .profile,
     ) || scope.contains("offline_access")
     {
         let mut refresh_claims = AuthClaims::refresh(
@@ -6942,7 +7132,12 @@ async fn handle_code_exchange(
         state
             .keys
             .sign_value_alg(
-                &serde_json::to_value(&refresh_claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+                &serde_json::to_value(&refresh_claims).map_err(|e| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("serialize claims: {e}"),
+                    )
+                })?,
                 &signing_alg,
             )
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -7125,9 +7320,7 @@ async fn handle_refresh(
         // (FAPI2-SP 5.3.2.1-6) rejects the proof-less form upstream;
         // a non-attested caller reaching here with no proof on an
         // ATCA-bound token is equally unbound - reject.
-        if dpop_jkt.map(|j| j.is_empty()).unwrap_or(true)
-            && client.attested_jkt.is_none()
-        {
+        if dpop_jkt.map(|j| j.is_empty()).unwrap_or(true) && client.attested_jkt.is_none() {
             return Err(TokenError::OAuth(OAuthTokenError::with_desc(
                 StatusCode::BAD_REQUEST,
                 "invalid_dpop_proof",
@@ -7242,7 +7435,12 @@ async fn handle_refresh(
     let access_token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&access_claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&access_claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -7280,7 +7478,12 @@ async fn handle_refresh(
             state
                 .keys
                 .sign_value_alg(
-                    &serde_json::to_value(&new_refresh_claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+                    &serde_json::to_value(&new_refresh_claims).map_err(|e| {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            format!("serialize claims: {e}"),
+                        )
+                    })?,
                     &signing_alg,
                 )
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
@@ -7299,7 +7502,6 @@ async fn handle_refresh(
         id_token: None,
         authorization_details: None,
         credential_identifiers: None,
-
     }))
 }
 
@@ -7440,7 +7642,12 @@ async fn handle_client_credentials(
     let token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -7589,7 +7796,12 @@ async fn handle_federated_token_exchange(
     let token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -8011,7 +8223,12 @@ async fn handle_publisher_token_exchange(
     let token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -8444,10 +8661,7 @@ pub async fn revoke(
 /// `userinfo_signed_response_alg`). RLS: runs under the row's env via
 /// the authenticate SELECT path - a lookup by client_id goes through
 /// the SYSTEM-env transaction (`with_client_env` parity).
-async fn client_userinfo_signed_alg(
-    state: &AppState,
-    client_id: &str,
-) -> Option<String> {
+async fn client_userinfo_signed_alg(state: &AppState, client_id: &str) -> Option<String> {
     if client_id.is_empty() {
         return None;
     }
@@ -8456,15 +8670,13 @@ async fn client_userinfo_signed_alg(
         .bind(crate::config::SYSTEM_ENV_ID)
         .execute(&mut *conn)
         .await;
-    sqlx::query(
-        r#"SELECT userinfo_signed_response_alg FROM oauth_clients WHERE client_id = $1"#,
-    )
-    .bind(client_id)
-    .fetch_optional(&mut *conn)
-    .await
-    .ok()
-    .flatten()
-    .and_then(|r| r.try_get::<Option<String>, _>(0).ok().flatten())
+    sqlx::query(r#"SELECT userinfo_signed_response_alg FROM oauth_clients WHERE client_id = $1"#)
+        .bind(client_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.try_get::<Option<String>, _>(0).ok().flatten())
 }
 
 fn userinfo_json(
@@ -8486,8 +8698,7 @@ fn userinfo_json(
         // OIDC Core §5.3.2 (dynamic signed-response): the userinfo JWT
         // carries the signed-JWT claim set - iss, aud = the client, iat,
         // exp - on top of the standard claims, then the alg signing.
-        let mut jwt_claims =
-            serde_json::to_value(&claims).unwrap_or_default();
+        let mut jwt_claims = serde_json::to_value(&claims).unwrap_or_default();
         if let Some(obj) = jwt_claims.as_object_mut() {
             obj.insert("iss".into(), serde_json::json!(issuer));
             obj.insert("aud".into(), serde_json::json!(client_id));
@@ -8497,15 +8708,10 @@ fn userinfo_json(
             );
             obj.insert(
                 "exp".into(),
-                serde_json::json!(
-                    chrono::Utc::now().timestamp()
-                        + state_userinfo_ttl()
-                ),
+                serde_json::json!(chrono::Utc::now().timestamp() + state_userinfo_ttl()),
             );
         }
-        let body = keys
-            .sign_value_alg(&jwt_claims, alg)
-            .unwrap_or_default();
+        let body = keys.sign_value_alg(&jwt_claims, alg).unwrap_or_default();
         return (
             [
                 ("x-fapi-interaction-id", interaction),
@@ -8515,13 +8721,8 @@ fn userinfo_json(
         )
             .into_response();
     }
-    (
-        [("x-fapi-interaction-id", interaction)],
-        Json(claims),
-    )
-        .into_response()
+    ([("x-fapi-interaction-id", interaction)], Json(claims)).into_response()
 }
-
 
 /// The signed-userinfo JWT's lifetime (5 minutes - a short-lived response
 /// artifact; the verifier validates it before reading claims).
@@ -8556,8 +8757,7 @@ pub async fn userinfo(
             std::str::from_utf8(&body)
                 .ok()
                 .and_then(|s| {
-                    serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(s)
-                        .ok()
+                    serde_urlencoded::from_str::<std::collections::HashMap<String, String>>(s).ok()
                 })
                 .and_then(|form| form.get("access_token").cloned())
         })
@@ -8579,11 +8779,8 @@ pub async fn userinfo(
     // RFC 7591 - the caller's registered userinfo signing preference
     // (one lookup shared by the render sites; delegated tokens keep
     // plain JSON).
-    let user_alg = client_userinfo_signed_alg(
-        &state,
-        claims.client_id.as_deref().unwrap_or(""),
-    )
-    .await;
+    let user_alg =
+        client_userinfo_signed_alg(&state, claims.client_id.as_deref().unwrap_or("")).await;
 
     // DPoP sender-constraint (RFC 9449, FAPI2): a cnf.jkt-bound
     // access token presents a DPoP proof whose key EXACTLY matches the
@@ -8642,8 +8839,7 @@ pub async fn userinfo(
                 })
                 .unwrap_or(false);
             if cert_admits_workload {
-                let (presented_thumb, _) =
-                    crate::mtls::extract_mtls_identity(&headers).unwrap();
+                let (presented_thumb, _) = crate::mtls::extract_mtls_identity(&headers).unwrap();
                 if presented_thumb.is_empty() {
                     return Err((
                         StatusCode::UNAUTHORIZED,
@@ -8667,7 +8863,10 @@ pub async fn userinfo(
                         format!("workload '{workload}' is disabled"),
                     ));
                 }
-                tracing::debug!(workload, "userinfo: workload-certificate verification identity admitted (dpops-1)");
+                tracing::debug!(
+                    workload,
+                    "userinfo: workload-certificate verification identity admitted (dpops-1)"
+                );
             } else {
                 // RFC 9449 §7.1 - EXACTLY ONE proof per request: MORE than
                 // one proof rejects 400 (invalid_request, "multiple DPoP
@@ -8698,16 +8897,27 @@ pub async fn userinfo(
                 let htu = format!("{}/oauth/userinfo", resolve_issuer(&state.config, &headers));
                 let jkt = crate::dpop::validate_and_verify_dpop(&state, &proof, "GET", &htu)
                     .await
-                    .map_err(|e| (StatusCode::UNAUTHORIZED, format!("invalid DPoP proof: {}", e)))?;
+                    .map_err(|e| {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            format!("invalid DPoP proof: {}", e),
+                        )
+                    })?;
                 if jkt != expected_jkt {
                     return Err((
                         StatusCode::UNAUTHORIZED,
                         "DPoP proof key does not match the token binding".into(),
                     ));
                 }
-                let decoded = crate::dpop::decode_dpop_proof_unverified(proof.as_str())
-                    .map_err(|e| (StatusCode::UNAUTHORIZED, format!("invalid DPoP proof: {}", e)))?;
-                if decoded.claims.ath.as_deref() != Some(crate::dpop::compute_ath(&token).as_str()) {
+                let decoded =
+                    crate::dpop::decode_dpop_proof_unverified(proof.as_str()).map_err(|e| {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            format!("invalid DPoP proof: {}", e),
+                        )
+                    })?;
+                if decoded.claims.ath.as_deref() != Some(crate::dpop::compute_ath(&token).as_str())
+                {
                     return Err((
                         StatusCode::UNAUTHORIZED,
                         "DPoP proof ath does not match this access token".into(),
@@ -8756,7 +8966,9 @@ pub async fn userinfo(
     let platform_claims = platform_plane
         || cert_identity_caller
         || crate::fapi::FapiProfile::from_str(
-            &resolve_security_profile(&state.pool, &headers, "env").await.profile,
+            &resolve_security_profile(&state.pool, &headers, "env")
+                .await
+                .profile,
         )
         .is_none();
     let _ = &resolved_env;
@@ -8864,53 +9076,56 @@ pub async fn userinfo(
         let scopes = crate::handlers::fetch_role_scopes(&state.pool, act_user_id)
             .await
             .unwrap_or_default();
-        return Ok(userinfo_json(&headers, OidcClaims {
-            sub: act_user_id.to_string(),
-            email: Some(email),
-            given_name: first_name,
-            family_name: last_name,
-            // Delegated tokens are minted with the staff entitlement
-            // scope set - the phone/address families ride it when
-            // granted (§9a.4); the delegation path carries no phone/
-            // address data (the act user's row was fetched for name/
-            // email only).
-            name: None,
-            middle_name: None,
-            nickname: None,
-            preferred_username: None,
-            profile: None,
-            picture: None,
-            website: None,
-            gender: None,
-            birthdate: None,
-            zoneinfo: None,
-            locale: None,
-            updated_at: None,
-            email_verified: None,
-            phone_number: None,
-            phone_number_verified: None,
-            address: None,
-            // Platform-plane projection (roles/scopes/client_id/token_tp)
-            // rides OUTSIDE FAPI profiles (.1 standard-claims
-            // surface under FAPI; delegation consumers are non-FAPI) AND
-            // for CERTIFICATE-IDENTITY callers (DESIGN §9a.24): Shield's
-            // role resolver, BFF session enrichment, and the auth→sys
-            // proxy authenticate with a CA-verified platform-workload
-            // certificate, never a DPoP proof - a delegated token's live
-            // resolution through those channels MUST carry the roles/
-            // scopes the act user holds, or the resolver's empty-live-scope
-            // overwrite fail-closes every delegated call (the 2026-10-28
-            // e2e invitation 403 class).
-            roles: (platform_claims || cert_identity_caller)
-                .then_some(roles),
-            groups: None,
-            scopes: (platform_claims || cert_identity_caller)
-                .then_some(scopes),
-            client_id: (platform_claims || cert_identity_caller)
-                .then_some(claims.sub.clone()),
-            token_tp: (platform_claims || cert_identity_caller)
-                .then_some(claims.token_tp),
-        }, None, None, &resolve_issuer(&state.config, &headers), ""));
+        return Ok(userinfo_json(
+            &headers,
+            OidcClaims {
+                sub: act_user_id.to_string(),
+                email: Some(email),
+                given_name: first_name,
+                family_name: last_name,
+                // Delegated tokens are minted with the staff entitlement
+                // scope set - the phone/address families ride it when
+                // granted (§9a.4); the delegation path carries no phone/
+                // address data (the act user's row was fetched for name/
+                // email only).
+                name: None,
+                middle_name: None,
+                nickname: None,
+                preferred_username: None,
+                profile: None,
+                picture: None,
+                website: None,
+                gender: None,
+                birthdate: None,
+                zoneinfo: None,
+                locale: None,
+                updated_at: None,
+                email_verified: None,
+                phone_number: None,
+                phone_number_verified: None,
+                address: None,
+                // Platform-plane projection (roles/scopes/client_id/token_tp)
+                // rides OUTSIDE FAPI profiles (.1 standard-claims
+                // surface under FAPI; delegation consumers are non-FAPI) AND
+                // for CERTIFICATE-IDENTITY callers (DESIGN §9a.24): Shield's
+                // role resolver, BFF session enrichment, and the auth→sys
+                // proxy authenticate with a CA-verified platform-workload
+                // certificate, never a DPoP proof - a delegated token's live
+                // resolution through those channels MUST carry the roles/
+                // scopes the act user holds, or the resolver's empty-live-scope
+                // overwrite fail-closes every delegated call (the 2026-10-28
+                // e2e invitation 403 class).
+                roles: (platform_claims || cert_identity_caller).then_some(roles),
+                groups: None,
+                scopes: (platform_claims || cert_identity_caller).then_some(scopes),
+                client_id: (platform_claims || cert_identity_caller).then_some(claims.sub.clone()),
+                token_tp: (platform_claims || cert_identity_caller).then_some(claims.token_tp),
+            },
+            None,
+            None,
+            &resolve_issuer(&state.config, &headers),
+            "",
+        ));
     }
 
     if claims.token_tp != "access" && claims.token_tp != "m2m" {
@@ -8976,8 +9191,11 @@ pub async fn userinfo(
             let selected_phone = selected.contains("phone_number");
             let selected_address = selected.contains("address");
             let has_email = granted.iter().any(|s| *s == "email") || selected_email;
-            let has_profile = granted.iter().any(|s| *s == "profile") || selected_name
-                || crate::jwt::PROFILE_FAMILY_MEMBERS.iter().any(|m| *m != "name" && selected.contains(*m));
+            let has_profile = granted.iter().any(|s| *s == "profile")
+                || selected_name
+                || crate::jwt::PROFILE_FAMILY_MEMBERS
+                    .iter()
+                    .any(|m| *m != "name" && selected.contains(*m));
             let has_phone = granted.iter().any(|s| *s == "phone") || selected_phone;
             let has_address = granted.iter().any(|s| *s == "address") || selected_address;
             // Resolved role names (direct + group-derived + nesting closure).
@@ -9002,8 +9220,14 @@ pub async fn userinfo(
             // by claim name.
             let profile_name = crate::jwt::derive_profile_name(
                 u.oidc_profile.get("name").and_then(|v| v.as_str()),
-                u.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-                u.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+                u.first_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                u.last_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
             );
             let member = |k: &str| -> Option<String> {
                 if !has_profile {
@@ -9015,63 +9239,70 @@ pub async fn userinfo(
                     .map(str::to_string)
                     .filter(|v| !v.is_empty())
             };
-            return Ok(userinfo_json(&headers, OidcClaims {
-                sub: claims.sub,
-                email: has_email.then_some(u.email.clone()),
-                email_verified: has_email.then_some(true),
-                given_name: if has_profile && !u.first_name.as_deref().unwrap_or("").is_empty() {
-                    u.first_name.clone()
-                } else {
-                    None
+            return Ok(userinfo_json(
+                &headers,
+                OidcClaims {
+                    sub: claims.sub,
+                    email: has_email.then_some(u.email.clone()),
+                    email_verified: has_email.then_some(true),
+                    given_name: if has_profile && !u.first_name.as_deref().unwrap_or("").is_empty()
+                    {
+                        u.first_name.clone()
+                    } else {
+                        None
+                    },
+                    family_name: if has_profile && !u.last_name.as_deref().unwrap_or("").is_empty()
+                    {
+                        u.last_name.clone()
+                    } else {
+                        None
+                    },
+                    name: if has_profile { profile_name } else { None },
+                    middle_name: member("middle_name"),
+                    nickname: member("nickname"),
+                    preferred_username: member("preferred_username"),
+                    profile: member("profile"),
+                    picture: member("picture"),
+                    website: member("website"),
+                    gender: member("gender"),
+                    birthdate: member("birthdate"),
+                    zoneinfo: member("zoneinfo"),
+                    locale: member("locale"),
+                    updated_at: has_profile.then(|| u.updated_at.timestamp()),
+                    phone_number: if has_phone { u.phone.clone() } else { None },
+                    phone_number_verified: if has_phone && u.phone.is_some() {
+                        Some(true)
+                    } else {
+                        None
+                    },
+                    address: if has_address {
+                        crate::jwt::build_address_claim(
+                            u.street_address.as_deref(),
+                            u.locality.as_deref(),
+                            u.region.as_deref(),
+                            u.postal_code.as_deref(),
+                            u.country.as_deref(),
+                        )
+                    } else {
+                        None
+                    },
+                    // Platform-plane projection (§9a.11.1): FAPI
+                    // userinfo stays a pure OIDC standard-claims document -
+                    // the resolved roles/groups/scopes/client_id are the
+                    // platform-plane consumer surface only.
+                    roles: platform_claims.then_some(roles),
+                    groups: platform_claims.then_some(groups),
+                    scopes: platform_claims.then_some(scopes),
+                    client_id: platform_claims
+                        .then_some(claims.client_id.clone())
+                        .flatten(),
+                    token_tp: None,
                 },
-                family_name: if has_profile && !u.last_name.as_deref().unwrap_or("").is_empty() {
-                    u.last_name.clone()
-                } else {
-                    None
-                },
-                name: if has_profile { profile_name } else { None },
-                middle_name: member("middle_name"),
-                nickname: member("nickname"),
-                preferred_username: member("preferred_username"),
-                profile: member("profile"),
-                picture: member("picture"),
-                website: member("website"),
-                gender: member("gender"),
-                birthdate: member("birthdate"),
-                zoneinfo: member("zoneinfo"),
-                locale: member("locale"),
-                updated_at: has_profile.then(|| u.updated_at.timestamp()),
-                phone_number: if has_phone {
-                    u.phone.clone()
-                } else {
-                    None
-                },
-                phone_number_verified: if has_phone && u.phone.is_some() {
-                    Some(true)
-                } else {
-                    None
-                },
-                address: if has_address {
-                    crate::jwt::build_address_claim(
-                        u.street_address.as_deref(),
-                        u.locality.as_deref(),
-                        u.region.as_deref(),
-                        u.postal_code.as_deref(),
-                        u.country.as_deref(),
-                    )
-                } else {
-                    None
-                },
-                // Platform-plane projection (§9a.11.1): FAPI
-                // userinfo stays a pure OIDC standard-claims document -
-                // the resolved roles/groups/scopes/client_id are the
-                // platform-plane consumer surface only.
-                roles: platform_claims.then_some(roles),
-                groups: platform_claims.then_some(groups),
-                scopes: platform_claims.then_some(scopes),
-                client_id: platform_claims.then_some(claims.client_id.clone()).flatten(),
-                token_tp: None,
-            }, user_alg.as_deref(), Some(&state.keys), &resolve_issuer(&state.config, &headers), claims.client_id.as_deref().unwrap_or("")));
+                user_alg.as_deref(),
+                Some(&state.keys),
+                &resolve_issuer(&state.config, &headers),
+                claims.client_id.as_deref().unwrap_or(""),
+            ));
         }
     }
 
@@ -9101,46 +9332,48 @@ pub async fn userinfo(
     } else {
         (vec![], vec![])
     };
-    let user_alg = client_userinfo_signed_alg(
-        &state,
-        claims.client_id.as_deref().unwrap_or(""),
-    )
-    .await;
+    let user_alg =
+        client_userinfo_signed_alg(&state, claims.client_id.as_deref().unwrap_or("")).await;
     let sub_for_render = claims.sub.clone();
     let sub_for_aud = claims.sub.clone();
-        Ok(userinfo_json(&headers, OidcClaims {
-        sub: sub_for_render,
-        email: None,
-        phone_number: None,
-        email_verified: None,
-        phone_number_verified: None,
-        address: None,
-        given_name: None,
-        family_name: None,
-        name: None,
-        middle_name: None,
-        nickname: None,
-        preferred_username: None,
-        profile: None,
-        picture: None,
-        website: None,
-        gender: None,
-        birthdate: None,
-        zoneinfo: None,
-        locale: None,
-        updated_at: None,
-        // Platform-plane projection - same §9a.11 gate as the user branch
-        // (the Shield substrate resolver runs on non-FAPI hosts).
-        roles: platform_claims.then_some(roles),
-        groups: None,
-        scopes: platform_claims.then_some(scopes),
-        client_id: platform_claims.then_some(claims.client_id.clone()).flatten(),
-        token_tp: platform_claims.then_some("m2m".to_string()),
-    },
+    Ok(userinfo_json(
+        &headers,
+        OidcClaims {
+            sub: sub_for_render,
+            email: None,
+            phone_number: None,
+            email_verified: None,
+            phone_number_verified: None,
+            address: None,
+            given_name: None,
+            family_name: None,
+            name: None,
+            middle_name: None,
+            nickname: None,
+            preferred_username: None,
+            profile: None,
+            picture: None,
+            website: None,
+            gender: None,
+            birthdate: None,
+            zoneinfo: None,
+            locale: None,
+            updated_at: None,
+            // Platform-plane projection - same §9a.11 gate as the user branch
+            // (the Shield substrate resolver runs on non-FAPI hosts).
+            roles: platform_claims.then_some(roles),
+            groups: None,
+            scopes: platform_claims.then_some(scopes),
+            client_id: platform_claims
+                .then_some(claims.client_id.clone())
+                .flatten(),
+            token_tp: platform_claims.then_some("m2m".to_string()),
+        },
         user_alg.as_deref(),
         Some(&state.keys),
         &resolve_issuer(&state.config, &headers),
-        &sub_for_aud))
+        &sub_for_aud,
+    ))
 }
 
 // ── Logout ──────────────────────────────────────────────────────────────
@@ -9161,7 +9394,11 @@ async fn resolve_backchannel_fanout(
     state: &AppState,
     session_token: &str,
 ) -> Result<
-    Option<(uuid::Uuid, String, Vec<crate::backchannel_logout::BackchannelClientRow>)>,
+    Option<(
+        uuid::Uuid,
+        String,
+        Vec<crate::backchannel_logout::BackchannelClientRow>,
+    )>,
     String,
 > {
     let mut tx = state
@@ -9205,10 +9442,12 @@ async fn resolve_backchannel_fanout(
         user_id,
         token_id,
         rows.into_iter()
-            .map(|(client_id, uri)| crate::backchannel_logout::BackchannelClientRow {
-                client_id,
-                backchannel_logout_uri: uri,
-            })
+            .map(
+                |(client_id, uri)| crate::backchannel_logout::BackchannelClientRow {
+                    client_id,
+                    backchannel_logout_uri: uri,
+                },
+            )
             .collect(),
     )))
 }
@@ -9273,11 +9512,13 @@ pub async fn logout(
     // carrying `iss` (+ `sid` when the client demands it).
     if uri.is_none() {
         let issuer = resolve_issuer(&state.config, &headers);
-        let browser_session = crate::handlers::extract_session_token(&headers).map(|t| t.to_string());
-        let (sid, fcl_rows) = match resolve_frontchannel_rows(&state, &headers, &browser_session).await {
-            Ok(v) => v,
-            Err(_) => (None, Vec::new()),
-        };
+        let browser_session =
+            crate::handlers::extract_session_token(&headers).map(|t| t.to_string());
+        let (sid, fcl_rows) =
+            match resolve_frontchannel_rows(&state, &headers, &browser_session).await {
+                Ok(v) => v,
+                Err(_) => (None, Vec::new()),
+            };
         // Revoke the browser session FIRST (the session ends - the
         // iframe calls + any backchannel fanout carry its sid).
         if let Some(s) = sid.as_deref() {
@@ -9311,67 +9552,66 @@ pub async fn logout(
         .as_deref()
         .filter(|h| !h.is_empty())
         .is_some();
-    let client_row: Option<(String, Vec<String>)> = if let Some(hint) =
-        q.id_token_hint.as_deref().filter(|h| !h.is_empty())
-    {
-        // OIDC RP-Initiated Logout - the hint must be a token THIS
-        // OP issued: the signature verifies against our own keys
-        // (a modified/hint-forged token refuses the registered-URI
-        // redirect - §9a.23: a bad hint serves the invalid-hint error
-        // page, never a redirect).
-        let aud: Option<String> = state
-            .keys
-            .verify_raw(hint)
-            .ok()
-            .and_then(|c| c.get("aud").and_then(|v| v.as_str()).map(|s| s.to_string()));
-        // RLS: the handler is an unauthenticated browser redirect -
-        // there is no tenant context; `oauth_clients` reads go
-        // through the platform-plane transaction (the same
-        // `with_client_env` pattern the authorize flow uses).
-        match state.pool.begin().await {
-            Ok(mut tx) => {
-                let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
-                    .bind(crate::config::SYSTEM_ENV_ID)
-                    .execute(&mut *tx)
-                    .await;
-                let row = sqlx::query_as(
-                    r#"SELECT client_id, post_logout_redirect_uris FROM oauth_clients
-                       WHERE client_id = $1"#,
-                )
-                .bind(aud)
-                .fetch_optional(&mut *tx)
-                .await
+    let client_row: Option<(String, Vec<String>)> =
+        if let Some(hint) = q.id_token_hint.as_deref().filter(|h| !h.is_empty()) {
+            // OIDC RP-Initiated Logout - the hint must be a token THIS
+            // OP issued: the signature verifies against our own keys
+            // (a modified/hint-forged token refuses the registered-URI
+            // redirect - §9a.23: a bad hint serves the invalid-hint error
+            // page, never a redirect).
+            let aud: Option<String> = state
+                .keys
+                .verify_raw(hint)
                 .ok()
-                .flatten();
-                let _ = tx.commit().await;
-                row
-            }
-            Err(_) => None,
-        }
-    } else if let Some(cid) = q.client_id.as_deref().filter(|c| !c.is_empty()) {
-        match state.pool.begin().await {
-            Ok(mut tx) => {
-                let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
-                    .bind(crate::config::SYSTEM_ENV_ID)
-                    .execute(&mut *tx)
-                    .await;
-                let row = sqlx::query_as(
-                    r#"SELECT client_id, post_logout_redirect_uris FROM oauth_clients
+                .and_then(|c| c.get("aud").and_then(|v| v.as_str()).map(|s| s.to_string()));
+            // RLS: the handler is an unauthenticated browser redirect -
+            // there is no tenant context; `oauth_clients` reads go
+            // through the platform-plane transaction (the same
+            // `with_client_env` pattern the authorize flow uses).
+            match state.pool.begin().await {
+                Ok(mut tx) => {
+                    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+                        .bind(crate::config::SYSTEM_ENV_ID)
+                        .execute(&mut *tx)
+                        .await;
+                    let row = sqlx::query_as(
+                        r#"SELECT client_id, post_logout_redirect_uris FROM oauth_clients
                        WHERE client_id = $1"#,
-                )
-                .bind(cid)
-                .fetch_optional(&mut *tx)
-                .await
-                .ok()
-                .flatten();
-                let _ = tx.commit().await;
-                row
+                    )
+                    .bind(aud)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .ok()
+                    .flatten();
+                    let _ = tx.commit().await;
+                    row
+                }
+                Err(_) => None,
             }
-            Err(_) => None,
-        }
-    } else {
-        None
-    };
+        } else if let Some(cid) = q.client_id.as_deref().filter(|c| !c.is_empty()) {
+            match state.pool.begin().await {
+                Ok(mut tx) => {
+                    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+                        .bind(crate::config::SYSTEM_ENV_ID)
+                        .execute(&mut *tx)
+                        .await;
+                    let row = sqlx::query_as(
+                        r#"SELECT client_id, post_logout_redirect_uris FROM oauth_clients
+                       WHERE client_id = $1"#,
+                    )
+                    .bind(cid)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .ok()
+                    .flatten();
+                    let _ = tx.commit().await;
+                    row
+                }
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
 
     // The hint gate runs BEFORE the landing check (§9a.23): a PRESENTED
     // hint that does not verify against this OP's keys serves the
@@ -9383,17 +9623,13 @@ pub async fn logout(
             tracing::warn!(
                 "logout: id_token_hint presented but not valid - serving the logout error page"
             );
-            return terminal_logout_page(Some(
-                "Invalid request - the id_token_hint is not valid",
-            ));
+            return terminal_logout_page(Some("Invalid request - the id_token_hint is not valid"));
         }
     } else if q.client_id.as_deref().filter(|c| !c.is_empty()).is_none() {
         tracing::warn!(
             "logout: post_logout_redirect_uri presented without id_token_hint/client_id - serving the logout error page"
         );
-        return terminal_logout_page(Some(
-            "Invalid request - the id_token_hint is missing",
-        ));
+        return terminal_logout_page(Some("Invalid request - the id_token_hint is missing"));
     }
 
     match client_row {
@@ -9431,7 +9667,12 @@ pub async fn logout(
                             let issuer = resolve_issuer(&state.config, &headers);
                             let (sent, failed, _details) =
                                 crate::backchannel_logout::fanout_backchannel_logout(
-                                    &state, &issuer, user_id, Some(sid), None, &rows,
+                                    &state,
+                                    &issuer,
+                                    user_id,
+                                    Some(sid),
+                                    None,
+                                    &rows,
                                 )
                                 .await;
                             tracing::info!(
@@ -9476,10 +9717,11 @@ pub async fn logout(
             // plain-302 path stays for envs with no FCL clients.
             let browser_session =
                 crate::handlers::extract_session_token(&headers).map(|t| t.to_string());
-            let (fcl_sid, fcl_rows) = match resolve_frontchannel_rows(&state, &headers, &browser_session).await {
-                Ok(v) => v,
-                Err(_) => (None, Vec::new()),
-            };
+            let (fcl_sid, fcl_rows) =
+                match resolve_frontchannel_rows(&state, &headers, &browser_session).await {
+                    Ok(v) => v,
+                    Err(_) => (None, Vec::new()),
+                };
             if !fcl_rows.is_empty() {
                 let issuer = resolve_issuer(&state.config, &headers);
                 let body = crate::login_page::logout_confirmation_page_with_fcl(
@@ -9503,10 +9745,7 @@ pub async fn logout(
             }
             (
                 StatusCode::FOUND,
-                [
-                    ("set-cookie", clear_cookie),
-                    ("location", location),
-                ],
+                [("set-cookie", clear_cookie), ("location", location)],
             )
                 .into_response()
         }
@@ -9592,8 +9831,7 @@ async fn resolve_frontchannel_rows(
     // mechanism the authorize flow uses; the hostname fallback would
     // miss the cert envs whose app_instances rows live in App's owner
     // plane, not auth's resolver).
-    let (org_id, env_id) =
-        crate::handlers::resolve_tenant_from_headers(&state.pool, headers).await;
+    let (org_id, env_id) = crate::handlers::resolve_tenant_from_headers(&state.pool, headers).await;
     let mut tx = state
         .pool
         .begin()
@@ -9651,7 +9889,6 @@ fn build_callback_fragment_url(base: &str, first: &str, rest: &[(&str, String)])
     url
 }
 
-
 /// The authorization endpoint's OAuth ERROR RESPONSE (RFC 6749 §4.1.2.1):
 /// a 302 to the client's redirect_uri with `error`, `error_description`
 /// and the interaction's `state` (when one was resolved) - the
@@ -9680,14 +9917,10 @@ pub fn authorize_error_redirect_channel(
     state: Option<&str>,
     fragment: bool,
 ) -> Response {
-    let mut extra: Vec<(String, String)> = vec![
-        ("state".to_string(), urlencode(state.unwrap_or(""))),
-    ];
+    let mut extra: Vec<(String, String)> =
+        vec![("state".to_string(), urlencode(state.unwrap_or("")))];
     extra.retain(|(_, v)| !v.is_empty());
-    let pairs: Vec<(&str, String)> = vec![(
-        "error_description",
-        urlencode(description),
-    )];
+    let pairs: Vec<(&str, String)> = vec![("error_description", urlencode(description))];
     let mut url = if fragment {
         let mut u = format!("{}#error={}", redirect_uri, urlencode(error));
         for (k, v) in &pairs {
@@ -9698,14 +9931,14 @@ pub fn authorize_error_redirect_channel(
         }
         u
     } else {
-        build_callback_url(
-            redirect_uri,
-            &format!("error={}", urlencode(error)),
-            &pairs,
-        )
+        build_callback_url(redirect_uri, &format!("error={}", urlencode(error)), &pairs)
     };
     for (k, v) in extra {
-        url.push(if fragment && url.contains('#') { '&' } else { '&' });
+        url.push(if fragment && url.contains('#') {
+            '&'
+        } else {
+            '&'
+        });
         url.push_str(&k);
         url.push('=');
         url.push_str(&v);
@@ -9764,11 +9997,7 @@ pub async fn record_session_client(
 /// OP hashed). Truncated to 32 base64url chars. `check_session_iframe`
 /// recomputes the same hash to answer changed/unchanged, so the
 /// derivation MUST be identical on both sides (one helper).
-pub fn session_state_value(
-    client_id: &str,
-    session_token_id: &str,
-    salt: &str,
-) -> String {
+pub fn session_state_value(client_id: &str, session_token_id: &str, salt: &str) -> String {
     use base64::Engine as _;
     use hmac::{Hmac, Mac};
     use sha2::{Digest, Sha256};
@@ -9779,8 +10008,7 @@ pub fn session_state_value(
     mac.update(session_token_id.as_bytes());
     let tag = mac.finalize().into_bytes();
     let salted = Sha256::digest([&tag[..], salt.as_bytes()].concat());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(&salted.as_slice()[..24])
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&salted.as_slice()[..24])
 }
 
 /// The check_session_iframe's SALT (design §9a.26): derived from the
@@ -9797,17 +10025,17 @@ pub fn session_salt_from_issuer(issuer: &str) -> String {
 /// Is this authorization flow answering through the OAuth2 form_post
 /// response mode (design §9a.25)? Two sources: the request's explicit
 /// `response_mode=form_post`, or the env's formpost-family profile.
-pub fn is_form_post_flow(
-    explicit: Option<&str>,
-    profile_name: &str,
-) -> bool {
+pub fn is_form_post_flow(explicit: Option<&str>, profile_name: &str) -> bool {
     if explicit == Some("form_post") {
         return true;
     }
     if explicit.is_some() {
         return false; // an explicit OTHER mode (query/jwt) wins
     }
-    matches!(profile_name, "formpost_basic" | "formpost_hybrid" | "formpost_implicit")
+    matches!(
+        profile_name,
+        "formpost_basic" | "formpost_hybrid" | "formpost_implicit"
+    )
 }
 
 /// Register the form_post continuation (design §9a.25): the response's
@@ -9821,9 +10049,7 @@ pub async fn register_form_post_ref(
     redirect_uri: &str,
     params: &[(&str, String)],
 ) -> Option<String> {
-    let Ok(conn) =
-        sentin8::middleware::valkey_client(valkey_url, "sentin8:auth").await
-    else {
+    let Ok(conn) = sentin8::middleware::valkey_client(valkey_url, "sentin8:auth").await else {
         return None;
     };
     use glide::AsyncCommands as _;
@@ -9927,10 +10153,7 @@ struct CheckSessionRow {
     security(),
     tag = "oauth",
 )]
-pub async fn check_session_iframe(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Response {
+pub async fn check_session_iframe(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let issuer = resolve_issuer(&state.config, &headers);
     (
         StatusCode::OK,
@@ -9973,10 +10196,11 @@ pub async fn form_post_page(
     axum::extract::Path(ref_id): axum::extract::Path<String>,
 ) -> Response {
     use glide::AsyncCommands as _;
-    let conn = match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
-        Ok(c) => c,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
+    let conn =
+        match sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await {
+            Ok(c) => c,
+            Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
     let key = format!("auth:formpost:{ref_id}");
     let fetched: Result<Option<String>, _> = conn.get_del(&key).await;
     let payload = match fetched {
@@ -10004,19 +10228,22 @@ pub async fn form_post_page(
         for item in items {
             let name = item["name"].as_str().unwrap_or_default().to_string();
             let value = item["value"].as_str().unwrap_or_default().to_string();
-            params.push((match name.as_str() {
-                "access_token" => "access_token",
-                "token_type" => "token_type",
-                "expires_in" => "expires_in",
-                "code" => "code",
-                "id_token" => "id_token",
-                "state" => "state",
-                "iss" => "iss",
-                "error" => "error",
-                "error_description" => "error_description",
-                "session_state" => "session_state",
-                other => Box::leak(other.to_string().into_boxed_str()),
-            }, value));
+            params.push((
+                match name.as_str() {
+                    "access_token" => "access_token",
+                    "token_type" => "token_type",
+                    "expires_in" => "expires_in",
+                    "code" => "code",
+                    "id_token" => "id_token",
+                    "state" => "state",
+                    "iss" => "iss",
+                    "error" => "error",
+                    "error_description" => "error_description",
+                    "session_state" => "session_state",
+                    other => Box::leak(other.to_string().into_boxed_str()),
+                },
+                value,
+            ));
         }
     }
     (
@@ -10048,7 +10275,10 @@ fn redirect_uri_registered(registered: &[String], uri: &str) -> bool {
     // compared only scheme/host/port/path and accepted every
     // same-path ?uri, calling the registered redirect on the negative
     // test).
-    if registered.iter().any(|r| redirect_uri_query_extension(r, uri)) {
+    if registered
+        .iter()
+        .any(|r| redirect_uri_query_extension(r, uri))
+    {
         return true;
     }
     // Loopback equivalence: any port on.1 / [::1] matches a
@@ -10138,14 +10368,13 @@ async fn client_uses_backchannel_logout(
         .bind(env_id)
         .execute(&mut *tx)
         .await;
-    let row: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT backchannel_logout_uri FROM oauth_clients WHERE client_id = $1",
-    )
-    .bind(client_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .ok()
-    .flatten();
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT backchannel_logout_uri FROM oauth_clients WHERE client_id = $1")
+            .bind(client_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .ok()
+            .flatten();
     row.and_then(|(uri,)| uri).is_some_and(|u| !u.is_empty())
 }
 
@@ -10209,14 +10438,10 @@ async fn verify_jar_request(
         );
     }
     if flags.require_jar_exp && raw.get("exp").is_none() {
-        return Err(
-            "the signed request object must carry an exp claim".into(),
-        );
+        return Err("the signed request object must carry an exp claim".into());
     }
     if flags.require_jar_nbf && raw.get("nbf").is_none() {
-        return Err(
-            "the signed request object must carry an nbf claim".into(),
-        );
+        return Err("the signed request object must carry an nbf claim".into());
     }
     // the nonce gate reads the OBJECT's own scope first (a PAR
     // push carries ALL parameters - including scope - inside the object;
@@ -10232,7 +10457,8 @@ async fn verify_jar_request(
         && raw.get("nonce").is_none()
     {
         return Err(
-            "openid flows require the nonce claim on the request object (FAPI1 Baseline 5.2.2.2)".into(),
+            "openid flows require the nonce claim on the request object (FAPI1 Baseline 5.2.2.2)"
+                .into(),
         );
     }
     // (FAPI1-ADV 5.2.2-2): the response surface pairing - under this
@@ -10296,7 +10522,8 @@ async fn verify_jar_request(
         }
         if flags.require_jar_nbf && nbf < now - 600 {
             return Err(
-                "invalid_request_object: request object nbf more than 10 minutes in the past".into(),
+                "invalid_request_object: request object nbf more than 10 minutes in the past"
+                    .into(),
             );
         }
     }
@@ -10406,9 +10633,7 @@ pub async fn verify_client_signed_jwt(
             has_jwks_uri = jwks_uri.is_some(),
             "bc-authorize: request object signature verification failed"
         );
-        return Err(
-            "invalid_request_object: request object signature verification failed".into(),
-        );
+        return Err("invalid_request_object: request object signature verification failed".into());
     }
     Ok(())
 }
@@ -10450,7 +10675,9 @@ pub fn is_supported_response_type(rt: &str) -> bool {
 /// Whether the response_type encodes its response in the URL FRAGMENT
 /// (OAuth-): any type carrying a token/id_token member.
 pub fn is_fragment_response(response_type: &str) -> bool {
-    response_type.split_whitespace().any(|p| p == "id_token" || p == "token")
+    response_type
+        .split_whitespace()
+        .any(|p| p == "id_token" || p == "token")
 }
 
 /// PKCE S256 challenge computation.
@@ -10561,7 +10788,8 @@ pub async fn device_authorization(
     {
         return Err((
             StatusCode::BAD_REQUEST,
-            "unauthorized_client: client is not registered for the device authorization grant".into(),
+            "unauthorized_client: client is not registered for the device authorization grant"
+                .into(),
         ));
     }
     let requested = req.scope.clone().unwrap_or_default();
@@ -10721,11 +10949,10 @@ async fn handle_device_code(
     // RLS (§4.3d): the users row is FORCE-RLS'd; read with the device
     // record's env context on the same connection.
     let user_row = {
-        let mut tx = state
-            .pool
-            .begin()
-            .await
-            .map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut tx =
+            state.pool.begin().await.map_err(|e| {
+                TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            })?;
         let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
             .bind(env_id)
             .execute(&mut *tx)
@@ -10780,7 +11007,12 @@ async fn handle_device_code(
     let access_token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&access_claims).map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&access_claims).map_err(|e| {
+                TokenError::Internal(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -10797,7 +11029,12 @@ async fn handle_device_code(
         state
             .keys
             .sign_value_alg(
-                &serde_json::to_value(&refresh_claims).map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+                &serde_json::to_value(&refresh_claims).map_err(|e| {
+                    TokenError::Internal(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("serialize claims: {e}"),
+                    )
+                })?,
                 &signing_alg,
             )
             .map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
@@ -10826,7 +11063,6 @@ async fn handle_device_code(
         id_token: None,
         authorization_details: None,
         credential_identifiers: None,
-
     }))
 }
 
@@ -10955,11 +11191,10 @@ async fn handle_ciba_token(
     // RLS (§4.3d): the users row is FORCE-RLS'd; read with the CIBA
     // record's env context on the same connection.
     let user_row = {
-        let mut tx = state
-            .pool
-            .begin()
-            .await
-            .map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let mut tx =
+            state.pool.begin().await.map_err(|e| {
+                TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            })?;
         let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
             .bind(env_id)
             .execute(&mut *tx)
@@ -11050,7 +11285,12 @@ async fn handle_ciba_token(
     let access_token = state
         .keys
         .sign_value_alg(
-            &serde_json::to_value(&access_claims).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
+            &serde_json::to_value(&access_claims).map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("serialize claims: {e}"),
+                )
+            })?,
             &signing_alg,
         )
         .map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -11058,25 +11298,34 @@ async fn handle_ciba_token(
     // : delegated (staff-initiated) CIBA tokens are NOT refreshable -
     // the consent is time-boxed and single-purpose. Re-access requires a
     // new customer approval.
-    let refresh_token =
-        if act_sub.is_some() {
-            None
-        } else {
-            let refresh_claims = AuthClaims::refresh(
-                &issuer,
-                user_id,
-                &merged_scope,
-                env_id,
-                Duration::seconds(state.config.refresh_token_ttl_secs as i64),
-                Some(&client.client_id),
-            );
-            Some(state.keys.sign_value_alg(
-                &serde_json::to_value(&refresh_claims).map_err(|e| TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, format!("serialize claims: {e}")))?,
-                &signing_alg,
-            ).map_err(|e| {
-                TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-            })?)
-        };
+    let refresh_token = if act_sub.is_some() {
+        None
+    } else {
+        let refresh_claims = AuthClaims::refresh(
+            &issuer,
+            user_id,
+            &merged_scope,
+            env_id,
+            Duration::seconds(state.config.refresh_token_ttl_secs as i64),
+            Some(&client.client_id),
+        );
+        Some(
+            state
+                .keys
+                .sign_value_alg(
+                    &serde_json::to_value(&refresh_claims).map_err(|e| {
+                        TokenError::Internal(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            format!("serialize claims: {e}"),
+                        )
+                    })?,
+                    &signing_alg,
+                )
+                .map_err(|e| {
+                    TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+                })?,
+        )
+    };
 
     // Single-use: keep the record but flip it to `consumed` so a reuse
     // poll answers invalid_grant, while a genuinely expired (TTL'd-out)
@@ -11098,48 +11347,52 @@ async fn handle_ciba_token(
     // OIDC ID token for CIBA grants when `openid` was granted:
     // same claim set as the code-exchange ID token (iss/sub/aud/jti/iat/exp/
     // auth_time/nonce/at_hash + email/profile claims).
-    let id_token =
-        if merged_scope.split_whitespace().any(|s| s == "openid") {
-            let user_name = user_row.as_ref().map(|r| {
-                [r.first_name.as_deref(), r.last_name.as_deref()]
-                    .iter()
-                    .filter_map(|s| *s)
-                    .filter(|s| !s.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            });
-            let id_claims = AuthClaims::id_token_with_details(
-                &issuer,
-                user_id,
-                &client.client_id,
-                data["nonce"].as_str(),
-                data["auth_time"].as_i64().unwrap_or(access_claims.iat),
-                &access_token,
-                email.as_deref(),
-                merged_scope.split_whitespace().any(|s| s == "email"),
-                user_name.as_deref().filter(|s| !s.is_empty()),
-                merged_scope.split_whitespace().any(|s| s == "profile"),
-                ciba_phone.as_deref(),
-                merged_scope.split_whitespace().any(|s| s == "phone"),
-                ciba_address.as_ref(),
-                merged_scope.split_whitespace().any(|s| s == "address"),
-                Duration::seconds(effective_ttl as i64),
-                None,
-                None,
-                // CIBA-7.1: the ID token's acr echoes the request's first
-                // acr_values entry (FAPI-CIBA 5.2.2-8 - the suite compares
-                // it against client.acr_value).
-                data["acr_values"]
-                    .as_str()
-                    .and_then(|s| s.split_whitespace().next())
-                    .filter(|s| !s.is_empty()),
-            );
-            Some(state.keys.sign_value_alg(&id_claims, &signing_alg).map_err(|e| {
-                TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-            })?)
-        } else {
-            None
-        };
+    let id_token = if merged_scope.split_whitespace().any(|s| s == "openid") {
+        let user_name = user_row.as_ref().map(|r| {
+            [r.first_name.as_deref(), r.last_name.as_deref()]
+                .iter()
+                .filter_map(|s| *s)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        let id_claims = AuthClaims::id_token_with_details(
+            &issuer,
+            user_id,
+            &client.client_id,
+            data["nonce"].as_str(),
+            data["auth_time"].as_i64().unwrap_or(access_claims.iat),
+            &access_token,
+            email.as_deref(),
+            merged_scope.split_whitespace().any(|s| s == "email"),
+            user_name.as_deref().filter(|s| !s.is_empty()),
+            merged_scope.split_whitespace().any(|s| s == "profile"),
+            ciba_phone.as_deref(),
+            merged_scope.split_whitespace().any(|s| s == "phone"),
+            ciba_address.as_ref(),
+            merged_scope.split_whitespace().any(|s| s == "address"),
+            Duration::seconds(effective_ttl as i64),
+            None,
+            None,
+            // CIBA-7.1: the ID token's acr echoes the request's first
+            // acr_values entry (FAPI-CIBA 5.2.2-8 - the suite compares
+            // it against client.acr_value).
+            data["acr_values"]
+                .as_str()
+                .and_then(|s| s.split_whitespace().next())
+                .filter(|s| !s.is_empty()),
+        );
+        Some(
+            state
+                .keys
+                .sign_value_alg(&id_claims, &signing_alg)
+                .map_err(|e| {
+                    TokenError::Internal(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+                })?,
+        )
+    } else {
+        None
+    };
 
     // - audit the delegation mint (the customer-data access record).
     if let Some(staff_sub) = act_sub {
@@ -11161,7 +11414,6 @@ async fn handle_ciba_token(
         id_token,
         authorization_details: None,
         credential_identifiers: None,
-
     }))
 }
 

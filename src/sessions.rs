@@ -101,8 +101,16 @@ impl Session {
     where
         E: sqlx::Executor<'e, Database = sqlx::Postgres>,
     {
-        Self::create_with_status(executor, user_id, env_id, token_id, refresh_token, ttl, "active")
-            .await
+        Self::create_with_status(
+            executor,
+            user_id,
+            env_id,
+            token_id,
+            refresh_token,
+            ttl,
+            "active",
+        )
+        .await
     }
 
     /// Activate a `pending_mfa` session (the `/v1/mfa/verify` challenge
@@ -190,7 +198,10 @@ impl Session {
     ///
     /// # Errors
     /// - Database failure.
-    pub async fn sid_by_token(pool: &sqlx::PgPool, token_id: &str) -> Result<Option<String>, sqlx::Error> {
+    pub async fn sid_by_token(
+        pool: &sqlx::PgPool,
+        token_id: &str,
+    ) -> Result<Option<String>, sqlx::Error> {
         let mut tx = pool.begin().await?;
         let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
             .bind(crate::config::SYSTEM_ENV_ID)

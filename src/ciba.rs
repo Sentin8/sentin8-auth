@@ -253,21 +253,16 @@ pub async fn bc_authorize(
         (Some(_), Some(_)) => {
             return Err(CibaAuthzError(
                 StatusCode::BAD_REQUEST,
-                "invalid_request: request and request_uri are mutually exclusive"
-                    .into(),
+                "invalid_request: request and request_uri are mutually exclusive".into(),
             ));
         }
         (Some(jwt), None) => Some(jwt.to_string()),
-        (None, Some(uri)) => Some(
-            crate::oauth::fetch_request_object(uri)
-                .await
-                .map_err(|e| {
-                    CibaAuthzError(
-                        StatusCode::BAD_REQUEST,
-                        format!("invalid_request: request_uri: {e}"),
-                    )
-                })?,
-        ),
+        (None, Some(uri)) => Some(crate::oauth::fetch_request_object(uri).await.map_err(|e| {
+            CibaAuthzError(
+                StatusCode::BAD_REQUEST,
+                format!("invalid_request: request_uri: {e}"),
+            )
+        })?),
         (None, None) => None,
     };
     // The FAPI-CIBA push may omit the FORM client_id - identity resolves
@@ -281,9 +276,7 @@ pub async fn bc_authorize(
                 .as_deref()
                 .map(sentin8::auth::jwt::decode_payload)
                 .and_then(|r| r.ok())
-                .and_then(|c| {
-                    c.get("iss").and_then(|v| v.as_str()).map(|s| s.to_string())
-                })
+                .and_then(|c| c.get("iss").and_then(|v| v.as_str()).map(|s| s.to_string()))
         })
         .or_else(|| {
             signed_raw
@@ -310,8 +303,7 @@ pub async fn bc_authorize(
     if signed.is_none() {
         return Err(CibaAuthzError(
             StatusCode::BAD_REQUEST,
-            "invalid_request: a signed request object is required"
-                .into(),
+            "invalid_request: a signed request object is required".into(),
         ));
     }
 
@@ -352,12 +344,9 @@ pub async fn bc_authorize(
         // rejects 400 `invalid_request` . The object's iss must equal
         // the AUTHENTICATED client (CIBA §7.1.1). See
         // validate_backchannel_request_object (bottom of this module).
-        if let Err(e) = validate_backchannel_request_object(
-            &claims,
-            &client.client_id,
-            &state,
-            &headers,
-        ) {
+        if let Err(e) =
+            validate_backchannel_request_object(&claims, &client.client_id, &state, &headers)
+        {
             return Err(CibaAuthzError(e.0, e.1));
         }
         //.1.1 alg policy: `none` (unsigned) and symmetric algs are
@@ -371,16 +360,13 @@ pub async fn bc_authorize(
             Some("none") => {
                 return Err(CibaAuthzError(
                     StatusCode::BAD_REQUEST,
-                    "invalid_request: request object signing alg 'none' is not permitted"
-                        .into(),
+                    "invalid_request: request object signing alg 'none' is not permitted".into(),
                 ));
             }
             Some(a) if a.starts_with("HS") || a == "RS256" => {
                 return Err(CibaAuthzError(
                     StatusCode::BAD_REQUEST,
-                    format!(
-                        "invalid_request: request object signing alg {a} is not permitted"
-                    ),
+                    format!("invalid_request: request object signing alg {a} is not permitted"),
                 ));
             }
             _ => {}
@@ -392,10 +378,7 @@ pub async fn bc_authorize(
         crate::oauth::verify_client_signed_jwt(&state, &client.client_id, &jwt)
             .await
             .map_err(|e| {
-                CibaAuthzError(
-                    StatusCode::BAD_REQUEST,
-                    format!("invalid_request: {e}"),
-                )
+                CibaAuthzError(StatusCode::BAD_REQUEST, format!("invalid_request: {e}"))
             })?;
         // Signed parameters REPLACE the unsigned ones (CIBA §7.1). Only
         // CIBA parameters are overlaid - client identity comes from the
@@ -409,7 +392,10 @@ pub async fn bc_authorize(
         overlay("acr_values", &mut req.acr_values);
         overlay("user_code", &mut req.user_code);
         overlay("binding_message", &mut req.binding_message);
-        overlay("client_notification_token", &mut req.client_notification_token);
+        overlay(
+            "client_notification_token",
+            &mut req.client_notification_token,
+        );
         overlay("login_hint", &mut req.login_hint);
         overlay("login_hint_token", &mut req.login_hint_token);
         overlay("id_token_hint", &mut req.id_token_hint);
@@ -540,12 +526,15 @@ pub async fn bc_authorize(
     let request_mode = req
         .request_mode
         .clone()
-        .or_else(|| {
-            (req.client_notification_token.is_some()).then(|| "ping".to_string())
-        })
+        .or_else(|| (req.client_notification_token.is_some()).then(|| "ping".to_string()))
         .unwrap_or_else(|| "poll".to_string());
     if request_mode == "ping" {
-        if req.client_notification_token.as_deref().unwrap_or("").is_empty() {
+        if req
+            .client_notification_token
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+        {
             return Err(CibaAuthzError(
                 StatusCode::BAD_REQUEST,
                 "invalid_request: client_notification_token is required for ping mode".into(),
@@ -625,14 +614,14 @@ pub async fn bc_authorize(
         // acr_values REPLACES the form's (signed wins, the same rule
         // as the other parameters).
         "acr_values": req.acr_values,
-    });    if let Some((thumb, _)) = crate::mtls::extract_mtls_identity(&headers) {
+    });
+    if let Some((thumb, _)) = crate::mtls::extract_mtls_identity(&headers) {
         if !thumb.is_empty() {
             if let Some(o) = request_data.as_object_mut() {
                 o.insert("mtls_thumb".into(), serde_json::json!(thumb));
             }
         }
     }
-
 
     let client = sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth")
         .await
@@ -1574,11 +1563,7 @@ fn validate_backchannel_request_object(
     // backchannel validation order).
     match claims.get("iss").and_then(|v| v.as_str()) {
         Some(iss) if iss == client_id => {}
-        Some(_) => {
-            return Err(bad(
-                "iss does not equal the authenticated client_id",
-            ))
-        }
+        Some(_) => return Err(bad("iss does not equal the authenticated client_id")),
         None => return Err(bad("iss is missing from the request object")),
     }
 
@@ -1598,9 +1583,10 @@ fn validate_backchannel_request_object(
 
     // exp (REQUIRED): past-beyond-skew or future-beyond-1h rejects
     // (the suite's expired-exp and 70-minutes-future negatives).
-    let exp = claims.get("exp").and_then(|v| v.as_i64()).ok_or_else(|| {
-        bad("exp is required on a backchannel request object")
-    })?;
+    let exp = claims
+        .get("exp")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| bad("exp is required on a backchannel request object"))?;
     if exp < now - 300 {
         return Err(bad("exp is in the past"));
     }
@@ -1610,9 +1596,10 @@ fn validate_backchannel_request_object(
 
     // iat (REQUIRED): future issuance or stale-by-more-than-a-day
     // rejects.
-    let iat = claims.get("iat").and_then(|v| v.as_i64()).ok_or_else(|| {
-        bad("iat is required on a backchannel request object")
-    })?;
+    let iat = claims
+        .get("iat")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| bad("iat is required on a backchannel request object"))?;
     if iat > now + 300 {
         return Err(bad("iat is in the future"));
     }
@@ -1622,9 +1609,10 @@ fn validate_backchannel_request_object(
 
     // nbf (REQUIRED): the 70-minutes-past and 10-minutes-future
     // negatives bound the window.
-    let nbf = claims.get("nbf").and_then(|v| v.as_i64()).ok_or_else(|| {
-        bad("nbf is required on a backchannel request object")
-    })?;
+    let nbf = claims
+        .get("nbf")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| bad("nbf is required on a backchannel request object"))?;
     if nbf < now - 600 {
         return Err(bad("nbf is too far in the past"));
     }

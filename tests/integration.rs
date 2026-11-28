@@ -150,7 +150,10 @@ async fn users_sign_up_then_sign_in_returns_tokens() {
     };
 
     // Sign up a new user.
-    let email = format!("test_{}@test.local.sentin8.dev", uuid::Uuid::new_v4().simple());
+    let email = format!(
+        "test_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
     let signup_body = serde_json::json!({
         "email": email,
         "password": "test_password_123",
@@ -291,7 +294,10 @@ async fn device_authorization_issues_rfc8628_response_shape() {
         "expires_in",
         "interval",
     ] {
-        assert!(json[field].is_string() || json[field].is_number(), "missing {field}");
+        assert!(
+            json[field].is_string() || json[field].is_number(),
+            "missing {field}"
+        );
     }
 }
 
@@ -328,7 +334,10 @@ async fn device_verify_deny_arms_access_denied_poll() {
 
     // 2. Sign up + sign in a user to approve/deny with (session-bound
     // decision; the user identity comes from the session).
-    let email = format!("devdeny_{}@test.local.sentin8.dev", uuid::Uuid::new_v4().simple());
+    let email = format!(
+        "devdeny_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
     let signup_body = serde_json::json!({
         "email": email,
         "password": "test_password_123",
@@ -984,10 +993,7 @@ async fn identify_serves_same_shape_for_known_and_unknown_emails() {
         return;
     };
 
-    async fn call_identify(
-        app: axum::Router,
-        email: String,
-    ) -> (StatusCode, serde_json::Value) {
+    async fn call_identify(app: axum::Router, email: String) -> (StatusCode, serde_json::Value) {
         let response = app
             .oneshot(
                 Request::builder()
@@ -1893,7 +1899,10 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
 
     // 1. Create + fully sign in a user, then enroll and ACTIVATE a TOTP
     //    factor (the enrollment flow's own verify activates the factor).
-    let email = format!("devmfa_{}@test.local.sentin8.dev", uuid::Uuid::new_v4().simple());
+    let email = format!(
+        "devmfa_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
     let signup_body = serde_json::json!({
         "email": email,
         "password": "test_password_123",
@@ -1927,7 +1936,9 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let signin: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let enroll_session = signin["token"].as_str().unwrap().to_string();
 
@@ -1945,7 +1956,9 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let enroll: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let secret_b32 = enroll["secret"].as_str().expect("secret").to_string();
     let factor_id = enroll["factor_id"].as_str().unwrap().to_string();
@@ -1970,7 +1983,11 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "enrollment verify activates the factor");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "enrollment verify activates the factor"
+    );
 
     // 2. Sign in again - the ACTIVE factor now holds the session pending.
     let resp = app
@@ -1987,10 +2004,18 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let held: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(held["status"], "needs_mfa", "TOTP user sign-in must be held: {held}");
-    let pending_token = held["pending_token_id"].as_str().expect("pending_token_id").to_string();
+    assert_eq!(
+        held["status"], "needs_mfa",
+        "TOTP user sign-in must be held: {held}"
+    );
+    let pending_token = held["pending_token_id"]
+        .as_str()
+        .expect("pending_token_id")
+        .to_string();
 
     // 3. Start a device flow and try to approve with the PENDING token -
     //    must answer 401 mfa required (the MFA bypass via the device
@@ -2009,7 +2034,9 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let device: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let user_code = device["user_code"].as_str().unwrap().to_string();
 
@@ -2032,7 +2059,9 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         StatusCode::UNAUTHORIZED,
         "a pending-MFA session must not decide a device"
     );
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let text = String::from_utf8_lossy(&bytes);
     assert!(
         text.contains("mfa required"),
@@ -2060,7 +2089,11 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         )
         .await
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "TOTP consumption activates the session");
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "TOTP consumption activates the session"
+    );
 
     let resp = app
         .clone()
@@ -2080,7 +2113,9 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
         StatusCode::OK,
         "the ACTIVATED session decides the device normally"
     );
-    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+        .await
+        .unwrap();
     let decided: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(decided["status"], "approved");
 }

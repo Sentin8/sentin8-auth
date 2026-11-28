@@ -230,7 +230,11 @@ impl StoredKey {
             let raw = self
                 .ec_pk_b64
                 .as_deref()
-                .and_then(|b64| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(b64).ok())
+                .and_then(|b64| {
+                    base64::engine::general_purpose::URL_SAFE_NO_PAD
+                        .decode(b64)
+                        .ok()
+                })
                 .unwrap_or_default();
             let (x_b64, y_b64) = if raw.len() == 65 && raw[0] == 0x04 {
                 (
@@ -247,7 +251,11 @@ impl StoredKey {
                 // recipients (DESIGN §9a.19 addendum): use=enc + the
                 // JWE alg (the suite's request-encryption key check
                 // requires use=enc/absent + an asymmetric JWE alg).
-                use_field: if self.alg == "ECDH-ES" { "enc".into() } else { "sig".into() },
+                use_field: if self.alg == "ECDH-ES" {
+                    "enc".into()
+                } else {
+                    "sig".into()
+                },
                 alg: self.alg.clone(),
                 x: Some(x_b64),
                 y: Some(y_b64),
@@ -286,7 +294,9 @@ impl StoredKey {
     pub fn ec_private_pem(&self) -> Option<String> {
         self.ec_pem_b64
             .as_ref()
-            .and_then(|b64| base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok())
+            .and_then(|b64| {
+                base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64).ok()
+            })
             .map(|raw| String::from_utf8_lossy(&raw).to_string())
     }
 }
@@ -349,8 +359,7 @@ impl SigningKeys {
         // params.distinguished_name - build the DN as the self-cert mint
         // does (identical members), then sign with the leaf's key.
         let pem = key.ec_private_pem().ok_or_else(|| "no PEM".to_string())?;
-        let kp = rcgen::KeyPair::from_pem(&pem)
-            .map_err(|e| format!("key parse: {e}"))?;
+        let kp = rcgen::KeyPair::from_pem(&pem).map_err(|e| format!("key parse: {e}"))?;
         // rcgen signs the CRL with the ISSUER object's params.distinguished_name
         // - build a params whose DN matches the leaf's, then sign with the
         // leaf's key. Reconstruct from the DER via rcgen's params-from-cert
@@ -371,10 +380,9 @@ impl SigningKeys {
         // and the CRL's issuer DN comes from `issuer.params.distinguished_name`.
         // Build the DN as the self-cert mint does (identical members).
         let crl_issuer = {
-            let mut p = rcgen::CertificateParams::new(vec![])
-                .map_err(|e| format!("issuer params: {e}"))?;
-            p.distinguished_name
-                .push(rcgen::DnType::CountryName, "US");
+            let mut p =
+                rcgen::CertificateParams::new(vec![]).map_err(|e| format!("issuer params: {e}"))?;
+            p.distinguished_name.push(rcgen::DnType::CountryName, "US");
             p.distinguished_name
                 .push(rcgen::DnType::OrganizationName, "Sentin8");
             p.distinguished_name
@@ -437,8 +445,8 @@ impl SigningKeys {
             use rand::RngCore;
             let mut seed = [0u8; 32];
             rand::rngs::OsRng.fill_bytes(&mut seed);
-            let sk = EcSigning::from_slice(&seed)
-                .map_err(|e| anyhow::anyhow!("ES256 keygen: {e}"))?;
+            let sk =
+                EcSigning::from_slice(&seed).map_err(|e| anyhow::anyhow!("ES256 keygen: {e}"))?;
             let ver = p256::ecdsa::VerifyingKey::from(&sk);
             let point = ver.to_encoded_point(false);
             let pk_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(point.as_bytes());
@@ -450,8 +458,7 @@ impl SigningKeys {
             // engine (an URL-safe mismatch breaks the OID4VCI signed
             // metadata and OID4VP request-object signers on boot-shaped
             // keysets).
-            let pem_b64 =
-                base64::engine::general_purpose::STANDARD.encode(pem.as_str().as_bytes());
+            let pem_b64 = base64::engine::general_purpose::STANDARD.encode(pem.as_str().as_bytes());
             let cert_kid = key_id.clone();
             Ok(StoredKey {
                 key_id,
@@ -481,8 +488,7 @@ impl SigningKeys {
             let encoding_key = jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_str().as_bytes())?;
             // Key-material encoding invariant (auth DESIGN.md secrets
             // posture): STANDARD base64, same as the EC branch above.
-            let pem_b64 =
-                base64::engine::general_purpose::STANDARD.encode(pem.as_str().as_bytes());
+            let pem_b64 = base64::engine::general_purpose::STANDARD.encode(pem.as_str().as_bytes());
             Ok(StoredKey {
                 key_id,
                 alg: "RS256".into(),
@@ -604,8 +610,7 @@ impl SigningKeys {
                 let secret = p256::SecretKey::from_pkcs8_pem(&pem_str)
                     .map_err(|e| anyhow::anyhow!("decode EC pkcs8 {key_id}: {e}"))?;
                 let signing = p256::ecdsa::SigningKey::from(&secret);
-                let point = p256::ecdsa::VerifyingKey::from(&signing)
-                    .to_encoded_point(false);
+                let point = p256::ecdsa::VerifyingKey::from(&signing).to_encoded_point(false);
                 let pk_b64: Option<String> = row.try_get("pub_key_b64").ok();
                 let pk_b64 = pk_b64.unwrap_or_else(|| {
                     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(point.as_bytes())
@@ -623,8 +628,7 @@ impl SigningKeys {
                     ec_encoding_key: Some(encoding_key),
                     ec_pk_b64: Some(pk_b64),
                     ec_pem_b64: Some(
-                        base64::engine::general_purpose::STANDARD
-                            .encode(pem_str.as_bytes()),
+                        base64::engine::general_purpose::STANDARD.encode(pem_str.as_bytes()),
                     ),
                     ec_cert_der_b64: self_cert,
                 }
@@ -645,8 +649,7 @@ impl SigningKeys {
                     rsa_n_b64,
                     rsa_e_b64,
                     rsa_pem_b64: Some(
-                        base64::engine::general_purpose::STANDARD
-                            .encode(pem_str.as_bytes()),
+                        base64::engine::general_purpose::STANDARD.encode(pem_str.as_bytes()),
                     ),
                     ec_encoding_key: None,
                     ec_pk_b64: None,
@@ -826,11 +829,7 @@ impl SigningKeys {
     /// FAMILY for the ID token's registered preference (OIDC Core - the
     /// unsigned-ID-token form): the unsigned JWS is `<header>.<payload>.`
     /// (empty MAC/appendix segment per JWS §5.2 unsecured form).
-    pub fn sign_value_alg(
-        &self,
-        claims: &serde_json::Value,
-        alg: &str,
-    ) -> Result<String, String> {
+    pub fn sign_value_alg(&self, claims: &serde_json::Value, alg: &str) -> Result<String, String> {
         if alg.eq_ignore_ascii_case("none") {
             // JWS "unsecured" form - the alg header names none, no sig.
             let header = serde_json::json!({"alg": "none", "typ": "JWT"});
@@ -949,19 +948,20 @@ impl SigningKeys {
             None => self
                 .signing_key_for("ES256")
                 .or_else(|| self.signing_key_for("RS256"))
-                .ok_or_else(|| {
-                    "no ES256/RS256 key for the status-list token".to_string()
-                })?,
+                .ok_or_else(|| "no ES256/RS256 key for the status-list token".to_string())?,
         };
-        let alg = if key.ml_dsa_key.is_none() { "ES256" } else { active_signing_alg() };
+        let alg = if key.ml_dsa_key.is_none() {
+            "ES256"
+        } else {
+            active_signing_alg()
+        };
         let jwks = JwksResponse::from_keys(self);
         let jwk = jwks
             .keys
             .iter()
             .find(|j| j.kid == key.key_id)
             .ok_or_else(|| format!("no published jwk for kid {}", key.key_id))?;
-        let jwk_val =
-            serde_json::to_value(jwk).map_err(|e| format!("jwk serialize: {e}"))?;
+        let jwk_val = serde_json::to_value(jwk).map_err(|e| format!("jwk serialize: {e}"))?;
         let chain: Vec<String> = match x5c_chain {
             Some(c) if !c.is_empty() => c.to_vec(),
             _ => key
@@ -971,9 +971,7 @@ impl SigningKeys {
                 .unwrap_or_default(),
         };
         let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
-        let payload_b64 = b64(
-            &serde_json::to_vec(claims).map_err(|e| format!("claims: {e}"))?,
-        );
+        let payload_b64 = b64(&serde_json::to_vec(claims).map_err(|e| format!("claims: {e}"))?);
         let mut header = serde_json::json!({
             "alg": alg,
             "typ": "status-list+jwt",
@@ -983,16 +981,14 @@ impl SigningKeys {
         if !chain.is_empty() {
             header["x5c"] = serde_json::json!(chain);
         }
-        let header_b64 = b64(
-            &serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?,
-        );
+        let header_b64 = b64(&serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?);
         let signing_input = format!("{header_b64}.{payload_b64}");
         match alg {
             "ES256" => {
                 use p256::elliptic_curve::pkcs8::DecodePrivateKey;
                 let pem = key.ec_private_pem().ok_or("no EC PEM material")?;
-                let secret = p256::SecretKey::from_pkcs8_pem(&pem)
-                    .map_err(|e| format!("p256 key: {e}"))?;
+                let secret =
+                    p256::SecretKey::from_pkcs8_pem(&pem).map_err(|e| format!("p256 key: {e}"))?;
                 let sk = p256::ecdsa::SigningKey::from(&secret);
                 use p256::ecdsa::signature::Signer;
                 use p256::ecdsa::Signature as P256Sig;
@@ -1060,18 +1056,17 @@ impl SigningKeys {
                 .decode(b64)
                 .unwrap_or_default()
         };
-        let chain_items: Vec<V> =
-            chain.iter().map(|c| V::Bytes(der(c))).collect();
+        let chain_items: Vec<V> = chain.iter().map(|c| V::Bytes(der(c))).collect();
         // Content-Format 62 = application/statuslist+cwt (the CoAP ID the
         // suite's type check reads as the typ alternative) - carried as
         // the STRING media type the same check accepts.
         let protected = V::Map(vec![
             (V::Integer(1.into()), V::Integer((-7i64).into())),
-            (V::Integer(16.into()), V::Text("application/statuslist+cwt".into())),
             (
-                V::Integer(33.into()),
-                V::Array(chain_items),
+                V::Integer(16.into()),
+                V::Text("application/statuslist+cwt".into()),
             ),
+            (V::Integer(33.into()), V::Array(chain_items)),
         ]);
         // The signature input: Sig_structure ["Signature1", protected,
         // external_aad, payload].
@@ -1084,9 +1079,9 @@ impl SigningKeys {
         let claims = V::Map(vec![
             (V::Integer(1.into()), V::Text(sub.to_string())), // iss? CWT label 1 = iss
             (V::Integer(2.into()), V::Text(sub.to_string())), // sub (key 2 REQUIRED)
-            (V::Integer(3.into()), V::Integer(iat.into())), // iat
-            (V::Integer(4.into()), V::Integer(exp.into())), // exp
-            (V::Integer(6.into()), V::Integer(iat.into())), // iat (key 6 REQUIRED)
+            (V::Integer(3.into()), V::Integer(iat.into())),   // iat
+            (V::Integer(4.into()), V::Integer(exp.into())),   // exp
+            (V::Integer(6.into()), V::Integer(iat.into())),   // iat (key 6 REQUIRED)
             // The status_list claim rides the NEGATIVE CWT label -1
             // (CBOR-encoded -1 renders as 65533?? no: the suite reads
             // key 65533 = the CWT's -3? The suite's constant is
@@ -1101,8 +1096,7 @@ impl SigningKeys {
         ]);
         let payload_bytes: Vec<u8> = {
             let mut b = Vec::new();
-            ciborium::into_writer(&claims, &mut b)
-                .map_err(|e| format!("claims encode: {e}"))?;
+            ciborium::into_writer(&claims, &mut b).map_err(|e| format!("claims encode: {e}"))?;
             b
         };
         let sig_structure = V::Array(vec![
@@ -1116,21 +1110,22 @@ impl SigningKeys {
             .map_err(|e| format!("sig structure: {e}"))?;
         let pem = key.ec_private_pem().ok_or("no EC PEM material")?;
         use p256::elliptic_curve::pkcs8::DecodePrivateKey;
-        let secret = p256::SecretKey::from_pkcs8_pem(&pem)
-            .map_err(|e| format!("p256 key: {e}"))?;
+        let secret = p256::SecretKey::from_pkcs8_pem(&pem).map_err(|e| format!("p256 key: {e}"))?;
         let sk = p256::ecdsa::SigningKey::from(&secret);
         use p256::ecdsa::signature::Signer;
         let sig: p256::ecdsa::Signature = sk.sign(&sig_input);
         // COSE_Sign1: [protected, {}, payload, sig] tagged 18.
-        let sign1 = V::Tag(18, Box::new(V::Array(vec![
-            V::Bytes(protected_bytes),
-            V::Map(vec![]),
-            V::Bytes(payload_bytes.clone()),
-            V::Bytes(sig.to_bytes().to_vec()),
-        ])));
+        let sign1 = V::Tag(
+            18,
+            Box::new(V::Array(vec![
+                V::Bytes(protected_bytes),
+                V::Map(vec![]),
+                V::Bytes(payload_bytes.clone()),
+                V::Bytes(sig.to_bytes().to_vec()),
+            ])),
+        );
         let mut out = Vec::new();
-        ciborium::into_writer(&sign1, &mut out)
-            .map_err(|e| format!("cwt encode: {e}"))?;
+        ciborium::into_writer(&sign1, &mut out).map_err(|e| format!("cwt encode: {e}"))?;
         Ok(out)
     }
 
@@ -1161,9 +1156,7 @@ impl SigningKeys {
     ) -> Result<String, String> {
         let key = match chain_override {
             Some(c) if !c.is_empty() => {
-                let leaf_der_b64 = c
-                    .first()
-                    .ok_or("empty x5c chain override")?;
+                let leaf_der_b64 = c.first().ok_or("empty x5c chain override")?;
                 let leaf_point = leaf_ec_point_b64(leaf_der_b64)?;
                 self.all
                     .iter()
@@ -1186,14 +1179,12 @@ impl SigningKeys {
         };
         let cert_b64 = chain[0].as_str();
         let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
-        let payload_b64 = b64(
-            &serde_json::to_vec(claims).map_err(|e| format!("claims: {e}"))?,
-        );
+        let payload_b64 = b64(&serde_json::to_vec(claims).map_err(|e| format!("claims: {e}"))?);
         let pem = key.ec_private_pem().ok_or("no EC PEM material")?;
         let sk = {
             use p256::elliptic_curve::pkcs8::DecodePrivateKey;
-            let secret = p256::SecretKey::from_pkcs8_pem(&pem)
-                .map_err(|e| format!("p256 key: {e}"))?;
+            let secret =
+                p256::SecretKey::from_pkcs8_pem(&pem).map_err(|e| format!("p256 key: {e}"))?;
             p256::ecdsa::SigningKey::from(&secret)
         };
         let header = serde_json::json!({
@@ -1202,9 +1193,7 @@ impl SigningKeys {
             "kid": key.key_id,
             "x5c": [cert_b64],
         });
-        let header_b64 = b64(
-            &serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?,
-        );
+        let header_b64 = b64(&serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?);
         let signing_input = format!("{header_b64}.{payload_b64}");
         use p256::ecdsa::signature::Signer;
         let sig: p256::ecdsa::Signature = sk.sign(signing_input.as_bytes());
@@ -1243,13 +1232,11 @@ impl SigningKeys {
             .iter()
             .find(|j| j.kid == key.key_id)
             .ok_or_else(|| format!("no published jwk for kid {}", key.key_id))?;
-        let jwk_hdr =
-            serde_json::to_value(jwk).map_err(|e| format!("jwk serialize: {e}"))?;
+        let jwk_hdr = serde_json::to_value(jwk).map_err(|e| format!("jwk serialize: {e}"))?;
 
         let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
-        let payload_b64 = b64(
-            &serde_json::to_vec(claims).map_err(|e| format!("serialize claims: {e}"))?,
-        );
+        let payload_b64 =
+            b64(&serde_json::to_vec(claims).map_err(|e| format!("serialize claims: {e}"))?);
 
         if let Some(pem) = &key.ec_pem_b64 {
             // ES256 (P-256): manual JWS with the jwk member; the
@@ -1275,9 +1262,7 @@ impl SigningKeys {
                 "kid": key.key_id,
                 "jwk": jwk_hdr,
             });
-            let header_b64 = b64(
-                &serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?,
-            );
+            let header_b64 = b64(&serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?);
             let signing_input = format!("{header_b64}.{payload_b64}");
             use p256::ecdsa::signature::Signer;
             let sig: p256::ecdsa::Signature = sk.sign(signing_input.as_bytes());
@@ -1292,9 +1277,7 @@ impl SigningKeys {
                 "kid": key.key_id,
                 "jwk": jwk_hdr,
             });
-            let header_b64 = b64(
-                &serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?,
-            );
+            let header_b64 = b64(&serde_json::to_vec(&header).map_err(|e| format!("header: {e}"))?);
             let signing_input = format!("{header_b64}.{payload_b64}");
             // Sign the signing-input (our own header, jwk member inside)
             // directly with the rsa crate - PKCS#1 v1.5 SHA-256. The
@@ -1533,8 +1516,10 @@ impl SigningKeys {
                             .ok()?;
                         if raw.len() == 65 && raw[0] == 0x04 {
                             Some((
-                                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&raw[1..33]),
-                                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&raw[33..65]),
+                                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                    .encode(&raw[1..33]),
+                                base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                    .encode(&raw[33..65]),
                             ))
                         } else {
                             None
@@ -1678,7 +1663,6 @@ impl SigningKeys {
         }
     }
 
-
     /// Verify with jwk.
     pub fn verify_with_jwk(
         jwk: &serde_json::Value,
@@ -1748,8 +1732,7 @@ impl SigningKeys {
                 let n = rsa::BigUint::from_bytes_be(&n_bytes);
                 let e = rsa::BigUint::from_bytes_be(&e_bytes);
                 let vk = rsa::pss::VerifyingKey::<sha2::Sha256>::new(
-                    rsa::RsaPublicKey::new(n, e)
-                        .map_err(|er| format!("build RSA key: {er}"))?,
+                    rsa::RsaPublicKey::new(n, e).map_err(|er| format!("build RSA key: {er}"))?,
                 );
                 let sig = rsa::pss::Signature::try_from(sig_bytes.as_slice())
                     .map_err(|er| format!("decode PS256 signature: {er}"))?;
@@ -1883,12 +1866,7 @@ impl SigningKeys {
                 .iter()
                 .filter(|key| key.alg() == "ECDH-ES")
                 .last()
-                .or_else(|| {
-                    self.all
-                        .iter()
-                        .filter(|key| key.alg() == "ES256")
-                        .last()
-                }),
+                .or_else(|| self.all.iter().filter(|key| key.alg() == "ES256").last()),
         }?;
         key.ec_private_pem()
     }
@@ -2146,7 +2124,10 @@ mod tests {
         // generate shape (the vp request creator's x509_hash client_id
         // path depends on it).
         assert!(
-            keys.signing_key_for("ES256").unwrap().ec_private_pem().is_some(),
+            keys.signing_key_for("ES256")
+                .unwrap()
+                .ec_private_pem()
+                .is_some(),
             "ec_private_pem decodes the generate-shaped pem member"
         );
         let signed = keys
@@ -2339,10 +2320,8 @@ mod tests {
         let sk = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
         let pk = rsa::RsaPublicKey::from(&sk);
         use rsa::traits::PublicKeyParts;
-        let n_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(pk.n().to_bytes_be());
-        let e_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(pk.e().to_bytes_be());
+        let n_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pk.n().to_bytes_be());
+        let e_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(pk.e().to_bytes_be());
         let jwk = serde_json::json!({"kty":"RSA","n":n_b64,"e":e_b64});
 
         let signing = rsa::pss::SigningKey::<sha2::Sha256>::new(sk);
@@ -2352,8 +2331,7 @@ mod tests {
             .encode(br#"{"sub":"client","aud":"https://auth/token"}"#);
         let signing_input = format!("{header}.{payload}");
         let sig = signing.sign_with_rng(&mut rng, signing_input.as_bytes());
-        let sig_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(sig.to_bytes());
+        let sig_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sig.to_bytes());
         let token = format!("{signing_input}.{sig_b64}");
 
         let claims = SigningKeys::verify_with_jwk(&jwk, &token).unwrap();
@@ -2415,7 +2393,9 @@ pub(crate) fn pem_str_to_self_cert_b64(pem: &str, key_id: &str) -> Option<String
     params.extended_key_usages = Vec::new();
     let mut mdoc_eku_ext = rcgen::CustomExtension::from_oid_content(
         &[2, 5, 29, 37],
-        vec![0x30, 0x09, 0x06, 0x07, 0x28, 0x81, 0x8C, 0x5D, 0x05, 0x01, 0x02],
+        vec![
+            0x30, 0x09, 0x06, 0x07, 0x28, 0x81, 0x8C, 0x5D, 0x05, 0x01, 0x02,
+        ],
     );
     mdoc_eku_ext.set_criticality(true);
     params.custom_extensions.push(mdoc_eku_ext);
@@ -2425,8 +2405,7 @@ pub(crate) fn pem_str_to_self_cert_b64(pem: &str, key_id: &str) -> Option<String
     // nextUpdate within 90 days). The point lives on the ACME CA plane
     // (the same root the fleet's TLS chain terminates).
     let crldp_host = {
-        let domain = std::env::var("SENTIN8_DOMAIN")
-            .unwrap_or_else(|_| "local.sentin8.dev".into());
+        let domain = std::env::var("SENTIN8_DOMAIN").unwrap_or_else(|_| "local.sentin8.dev".into());
         // The plain posture's CRL publisher: auth mints the self-issuer
         // CRL per request (the cert's issuer IS the leaf, the suite's
         // issuer-binary-match demands the same DN + signature).
@@ -2435,8 +2414,7 @@ pub(crate) fn pem_str_to_self_cert_b64(pem: &str, key_id: &str) -> Option<String
     params.crl_distribution_points = vec![rcgen::CrlDistributionPoint {
         uris: vec![crldp_host],
     }];
-    let domain = std::env::var("SENTIN8_DOMAIN")
-        .unwrap_or_else(|_| "local.sentin8.dev".into());
+    let domain = std::env::var("SENTIN8_DOMAIN").unwrap_or_else(|_| "local.sentin8.dev".into());
     // The Issuer Alternative Name (Table B.3: an rfc822Name or URI with
     // issuer contact information) - rcgen carries it on the SAN list.
     // The rfc822Name is IA5String; a non-IA5 value drops the cert (the
@@ -2466,10 +2444,7 @@ pub(crate) fn leaf_ec_point_b64(cert_der_std_b64: &str) -> Result<String, String
     // (03 42 00 <65-byte point>) - the BIT STRING tag 0x03, length
     // 0x42 (66 = 1 pad byte + 65), pad 0x00, then the 04-prefixed
     // point. Also accept OCTET STRING (04 42 ...) wrappers.
-    let markers: [&[u8]; 2] = [
-        &[0x03, 0x42, 0x00],
-        &[0x04, 0x42, 0x00],
-    ];
+    let markers: [&[u8]; 2] = [&[0x03, 0x42, 0x00], &[0x04, 0x42, 0x00]];
     for marker in markers {
         let windows: Vec<usize> = (0..der.len().saturating_sub(65))
             .filter(|&i| &der[i..(i + 3).min(der.len())] == marker)

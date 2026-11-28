@@ -13,7 +13,7 @@
 //!
 //! - key agreement `ECDH-ES` (§4.6): the wallet's P-256 `jwk` epk, the
 //!   issuer's ephemeral `epk` in the JWE header, `apu`/`apv` exchange
-//!   headers, ConcatKDF with `alg=A256KW..-` ASCII party descriptors  - 
+//!   headers, ConcatKDF with `alg=A256KW..-` ASCII party descriptors  -
 //!   produced CEK length = 32 octets (`A256GCM`).
 //! - content encryption `A256GCM` (§5.2): 96-bit IV, AAD = the ASCII
 //!   JWE Protected Header, 128-bit tag.
@@ -111,15 +111,13 @@ impl ResponseEncryption {
     /// The recipient public JWK: the `jwk` member, else the first key of
     /// the `jwks` envelope.
     pub fn recipient_jwk(&self) -> Option<&serde_json::Value> {
-        self.jwk
-            .as_ref()
-            .or_else(|| {
-                self.jwks
-                    .as_ref()
-                    .and_then(|k| k.get("keys"))
-                    .and_then(|keys| keys.as_array())
-                    .and_then(|a| a.first())
-            })
+        self.jwk.as_ref().or_else(|| {
+            self.jwks
+                .as_ref()
+                .and_then(|k| k.get("keys"))
+                .and_then(|keys| keys.as_array())
+                .and_then(|a| a.first())
+        })
     }
 }
 
@@ -159,11 +157,11 @@ pub fn concat_cek(
     info.extend_from_slice(&(apv.len() as u32).to_be_bytes());
     info.extend_from_slice(apv);
     info.extend_from_slice(&(cek_len as u32 * 8u32).to_be_bytes()); // SuppPubInfo = key length in BITS
-    // NIST SP 800-56A §5.8.1 single-step key derivation (RFC 7518 §4.6.1
-    // "Concat KDF"): KeyData = SHA-256(Counter32BE || Z || OtherInfo)
-    // iterated, Z INSIDE the hashed message - NOT HKDF (HMAC-with-salt);
-    // nimbus/OpenSSL implement the plain-hash form and a mixed form is
-    // invisible to a same-code roundtrip test.
+                                                                    // NIST SP 800-56A §5.8.1 single-step key derivation (RFC 7518 §4.6.1
+                                                                    // "Concat KDF"): KeyData = SHA-256(Counter32BE || Z || OtherInfo)
+                                                                    // iterated, Z INSIDE the hashed message - NOT HKDF (HMAC-with-salt);
+                                                                    // nimbus/OpenSSL implement the plain-hash form and a mixed form is
+                                                                    // invisible to a same-code roundtrip test.
     use sha2::{Digest, Sha256};
     let mut out = Vec::with_capacity(cek_len);
     let mut counter: u32 = 1;
@@ -238,8 +236,7 @@ pub fn encrypt_credential_response(
     let recipient = jwk_to_p256(wallet_key)?;
 
     // Ephemeral key pair (the issuer's side of the ECDH-ES agreement).
-    let epk_secret =
-        EphemeralSecret::<p256::NistP256>::random(&mut rand::thread_rng());
+    let epk_secret = EphemeralSecret::<p256::NistP256>::random(&mut rand::thread_rng());
     let epk_point = epk_secret.public_key().to_encoded_point(false);
     let epk = serde_json::json!({
         "kty": "EC", "crv": "P-256",
@@ -341,9 +338,7 @@ pub fn decrypt_credential_request(
     let our_sk = p256::SecretKey::from_pkcs8_pem(recipient_private_pem)
         .map_err(|_| EncryptionError::InvalidKey)?;
     // The sender's ephemeral public key.
-    let epk = header
-        .get("epk")
-        .ok_or(EncryptionError::InvalidKey)?;
+    let epk = header.get("epk").ok_or(EncryptionError::InvalidKey)?;
     let sender_pub = jwk_to_p256(epk)?;
     let apu = b64u_decode(header.get("apu").and_then(|v| v.as_str()).unwrap_or(""))
         .map_err(|_| EncryptionError::InvalidKey)?;
@@ -383,24 +378,12 @@ pub fn decrypt_credential_request(
     let plaintext = if enc_name == "A128GCM" {
         let cek: [u8; 16] = cek.try_into().map_err(|_| EncryptionError::InvalidKey)?;
         Aes128Gcm::new((&cek).into())
-            .decrypt(
-                Nonce::from_slice(&iv),
-                Payload {
-                    msg: &sealed,
-                    aad,
-                },
-            )
+            .decrypt(Nonce::from_slice(&iv), Payload { msg: &sealed, aad })
             .map_err(|_| EncryptionError::InvalidKey)?
     } else {
         let cek: [u8; 32] = cek.try_into().map_err(|_| EncryptionError::InvalidKey)?;
         Aes256Gcm::new((&cek).into())
-            .decrypt(
-                Nonce::from_slice(&iv),
-                Payload {
-                    msg: &sealed,
-                    aad,
-                },
-            )
+            .decrypt(Nonce::from_slice(&iv), Payload { msg: &sealed, aad })
             .map_err(|_| EncryptionError::InvalidKey)?
     };
     Ok(plaintext)
@@ -440,10 +423,8 @@ mod tests {
         let parts: Vec<&str> = jwe.split('.').collect();
         assert_eq!(parts.len(), 5);
         // Recipient side: parse header, derive the same CEK via ECDH.
-        let hdr: serde_json::Value = serde_json::from_slice(
-            &b64u_decode(parts[0]).expect("hdr"),
-        )
-        .expect("hdr json");
+        let hdr: serde_json::Value =
+            serde_json::from_slice(&b64u_decode(parts[0]).expect("hdr")).expect("hdr json");
         assert_eq!(hdr["alg"], "ECDH-ES");
         assert_eq!(hdr["enc"], "A256GCM");
         let epk = &hdr["epk"];
@@ -524,20 +505,16 @@ mod tests {
         }))
         .expect("parse");
         let plaintext = b"{\"credential_configuration_id\":\"VerifiedPersonCredential\"}";
-        let jwe =
-            encrypt_credential_response(plaintext, &enc).expect("encrypt");
+        let jwe = encrypt_credential_response(plaintext, &enc).expect("encrypt");
         // Issuer-side decrypt with the SAME private PEM.
-        let got =
-            decrypt_credential_request(&jwe, pkcs8.as_str()).expect("decrypt");
+        let got = decrypt_credential_request(&jwe, pkcs8.as_str()).expect("decrypt");
         assert_eq!(got, plaintext);
         // A wrong key fails closed.
         let (other_jwk, _) = roundtrip_key();
         let _ = other_jwk;
         let seed2 = [2u8; 32];
         let other_sk = p256::SecretKey::from_slice(&seed2).unwrap();
-        let other_pem = other_sk
-            .to_pkcs8_pem(p256::pkcs8::LineEnding::LF)
-            .unwrap();
+        let other_pem = other_sk.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap();
         assert!(decrypt_credential_request(&jwe, other_pem.as_str()).is_err());
     }
 
@@ -579,13 +556,7 @@ mod tests {
         );
         let apu: Vec<u8> = Vec::new();
         let apv: Vec<u8> = Vec::new();
-        let cek = concat_cek(
-            shared.raw_secret_bytes(),
-            "A128GCM",
-            &apu,
-            &apv,
-            16,
-        );
+        let cek = concat_cek(shared.raw_secret_bytes(), "A128GCM", &apu, &apv, 16);
         let cek: [u8; 16] = cek.try_into().expect("16");
         let protected = serde_json::json!({
             "alg": "ECDH-ES",
@@ -612,16 +583,9 @@ mod tests {
             )
             .expect("seal");
         let (ct, tag) = sealed.split_at(sealed.len() - 16);
-        let jwe = format!(
-            "{protected_b64}..{}.{}.{}",
-            b64u(&iv),
-            b64u(ct),
-            b64u(tag),
-        );
+        let jwe = format!("{protected_b64}..{}.{}.{}", b64u(&iv), b64u(ct), b64u(tag),);
         // Verifier-side decrypt with the SAME private PEM (A128GCM arm).
-        let got =
-            decrypt_credential_request(&jwe, pkcs8.as_str()).expect("decrypt");
+        let got = decrypt_credential_request(&jwe, pkcs8.as_str()).expect("decrypt");
         assert_eq!(got, plaintext);
     }
 }
-

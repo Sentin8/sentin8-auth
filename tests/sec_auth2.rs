@@ -562,7 +562,11 @@ async fn sec_auth2_conformance_discovery_shape() {
     );
     assert_eq!(doc["claims_parameter_supported"], true);
     assert!(
-        doc["claims_supported"].as_array().expect("claims_supported list").len() >= 10,
+        doc["claims_supported"]
+            .as_array()
+            .expect("claims_supported list")
+            .len()
+            >= 10,
         "claims_supported lists the mintable claim set"
     );
     assert_eq!(doc["backchannel_logout_supported"], true);
@@ -654,10 +658,7 @@ async fn sec_auth2_webfinger_shape() {
     let jrd: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(jrd["subject"], "acct:alice@example.com");
     let link = &jrd["links"][0];
-    assert_eq!(
-        link["rel"],
-        "http://openid.net/specs/connect/1.0/issuer"
-    );
+    assert_eq!(link["rel"], "http://openid.net/specs/connect/1.0/issuer");
     assert!(link["href"].as_str().is_some_and(|h| !h.is_empty()));
 
     // Missing resource → 400.
@@ -715,7 +716,9 @@ async fn sec_auth2_oid4vci_issuer_metadata_and_gate() {
         .unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert!(
-        doc["credential_issuer"].as_str().is_some_and(|v| !v.is_empty()),
+        doc["credential_issuer"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty()),
         "credential_issuer advertised"
     );
     assert!(
@@ -803,8 +806,7 @@ async fn sec_auth2_ciba_form_encoded_body() {
     // must be a 4xx from the FLOW - a 415/400 "invalid form body" would
     // mean the form body was never parsed.
     assert!(
-        resp.status() == StatusCode::UNAUTHORIZED
-            || resp.status() == StatusCode::BAD_REQUEST,
+        resp.status() == StatusCode::UNAUTHORIZED || resp.status() == StatusCode::BAD_REQUEST,
         "form body parsed (downstream validation answered): {}",
         resp.status()
     );

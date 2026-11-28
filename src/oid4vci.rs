@@ -377,10 +377,12 @@ pub async fn credential_issuer_metadata(
     // the profile plane: the SAME flag family that enables attestation
     // client auth (only the vci_haip posture carries cryptographic
     // guarantees beyond the plain profile).
-    let profile =
-        crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
-    let encryption_enabled =
-        profile.allow_client_attestation && !profile.client_attestation_trust_anchor_pem.trim().is_empty();
+    let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
+    let encryption_enabled = profile.allow_client_attestation
+        && !profile
+            .client_attestation_trust_anchor_pem
+            .trim()
+            .is_empty();
     let metadata = CredentialIssuerMetadata {
         credential_issuer: issuer.clone(),
         authorization_servers: vec![issuer.clone()],
@@ -434,16 +436,10 @@ pub async fn credential_issuer_metadata(
         .unwrap_or(false);
     if wants_jwt {
         return match signed_metadata_jwt(&state.keys, &issuer, &value) {
-            Ok(jwt) => (
-                [(axum::http::header::CONTENT_TYPE, "application/jwt")],
-                jwt,
-            )
-                .into_response(),
-            Err(e) => (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                e,
-            )
-                .into_response(),
+            Ok(jwt) => {
+                ([(axum::http::header::CONTENT_TYPE, "application/jwt")], jwt).into_response()
+            }
+            Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         };
     }
     Json(value).into_response()
@@ -471,7 +467,9 @@ fn signed_metadata_jwt(
     obj.insert("iat".into(), serde_json::json!(now));
     obj.insert("exp".into(), serde_json::json!(now + 24 * 3600));
     keys.sign_value_typed_inlined_jwk(&claims, "ES256", "openidvci-issuer-metadata+jwt")
-        .or_else(|_| keys.sign_value_typed_inlined_jwk(&claims, "RS256", "openidvci-issuer-metadata+jwt"))
+        .or_else(|_| {
+            keys.sign_value_typed_inlined_jwk(&claims, "RS256", "openidvci-issuer-metadata+jwt")
+        })
         .or_else(|_| keys.sign_value_typed(&claims, "MLDSA65", "openidvci-issuer-metadata+jwt"))
 }
 
@@ -668,7 +666,10 @@ fn x509_leaf_spki(cert_der: &[u8]) -> Result<Vec<u8>, String> {
             (2 + n, len)
         };
         if buf.len() < hdr + len {
-            return Err(format!("DER truncated: need {len}, have {}", buf.len() - hdr));
+            return Err(format!(
+                "DER truncated: need {len}, have {}",
+                buf.len() - hdr
+            ));
         }
         let content = &buf[hdr..hdr + len];
         let rest = &buf[hdr + len..];
@@ -753,10 +754,18 @@ async fn verify_credential_proof(
     // JWS must verify - a tampered attestation never passes (see DESIGN
     // §9a.7.6).
     if let Some(att) = header.get("key_attestation").and_then(|v| v.as_str()) {
-        let payload_att = sentin8::auth::jwt::decode_payload(att)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("key attestation decode: {e}")))?;
-        let att_header = sentin8::auth::jwt::decode_header(att)
-            .map_err(|e| (StatusCode::BAD_REQUEST, format!("key attestation decode: {e}")))?;
+        let payload_att = sentin8::auth::jwt::decode_payload(att).map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("key attestation decode: {e}"),
+            )
+        })?;
+        let att_header = sentin8::auth::jwt::decode_header(att).map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("key attestation decode: {e}"),
+            )
+        })?;
         let att_jwk = att_header.get("jwk").cloned();
         let att_x5c_leaf = key_attestation_x5c_leaf_jwk(&att_header)
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("key attestation x5c: {e}")))?;
@@ -769,7 +778,10 @@ async fn verify_credential_proof(
             return Err((StatusCode::BAD_REQUEST, "key attestation expired".into()));
         }
         if let Some(cnf) = payload_att.pointer("/cnf/jwk") {
-            if let (Some(a), Some(p)) = (cnf.as_object(), header_jwk.as_ref().and_then(|h| h.as_object())) {
+            if let (Some(a), Some(p)) = (
+                cnf.as_object(),
+                header_jwk.as_ref().and_then(|h| h.as_object()),
+            ) {
                 if a != p {
                     return Err((
                         StatusCode::BAD_REQUEST,
@@ -792,13 +804,12 @@ async fn verify_credential_proof(
                 ))
             }
         };
-        crate::jwks::SigningKeys::verify_with_jwk(&att_verify_jwk, att)
-            .map_err(|e| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    format!("key attestation signature verification failed: {e}"),
-                )
-            })?;
+        crate::jwks::SigningKeys::verify_with_jwk(&att_verify_jwk, att).map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                format!("key attestation signature verification failed: {e}"),
+            )
+        })?;
     }
 
     // The draft-11 form binds the key in the payload (cnf.jwk); the
@@ -816,8 +827,12 @@ async fn verify_credential_proof(
 
     // Signature verification against the extracted key - the proof is a
     // signed document, not a container of self-declared truths.
-    crate::jwks::SigningKeys::verify_with_jwk(&key_jwk, proof_jwt)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("proof signature verification failed: {e}")))?;
+    crate::jwks::SigningKeys::verify_with_jwk(&key_jwk, proof_jwt).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("proof signature verification failed: {e}"),
+        )
+    })?;
 
     // aud = the credential issuer; iat fresh ( 5min - the same closed
     // window shape as the client assertion).
@@ -827,12 +842,18 @@ async fn verify_credential_proof(
     }
     if let Some(iat) = payload.get("iat").and_then(|v| v.as_i64()) {
         if (iat - now).abs() > 300 {
-            return Err((StatusCode::BAD_REQUEST, "proof iat out of range (+/-5min)".into()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "proof iat out of range (+/-5min)".into(),
+            ));
         }
     } else if let Some(exp) = payload.get("exp").and_then(|v| v.as_i64()) {
         // An exp-carrying legacy proof: still bounded.
         if exp <= now - 300 || exp > now + 300 {
-            return Err((StatusCode::BAD_REQUEST, "proof exp out of range (+/-5min)".into()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "proof exp out of range (+/-5min)".into(),
+            ));
         }
     }
 
@@ -849,11 +870,8 @@ async fn verify_credential_proof(
             return Err((StatusCode::BAD_REQUEST, "invalid_nonce".into()));
         }
         if consume_nonce {
-            let consumed = if let Ok(conn) = sentin8::middleware::valkey_client(
-                &state.config.valkey_url,
-                "sentin8:auth",
-            )
-            .await
+            let consumed = if let Ok(conn) =
+                sentin8::middleware::valkey_client(&state.config.valkey_url, "sentin8:auth").await
             {
                 use glide::AsyncCommands as _;
                 let key = format!("auth:vcinonce:{nonce}");
@@ -961,11 +979,7 @@ pub async fn issuance_nonce(State(state): State<AppState>) -> Response {
     {
         use glide::AsyncCommands as _;
         let _: Result<(), _> = conn
-            .set_ex(
-                format!("auth:vcinonce:{nonce}"),
-                "1",
-                300u64,
-            )
+            .set_ex(format!("auth:vcinonce:{nonce}"), "1", 300u64)
             .await;
     }
     (
@@ -1066,7 +1080,12 @@ async fn mint_credential(
         .or_else(|_| state.keys.sign_value_typed(&claims, "RS256", "dc+sd-jwt"))
         .or_else(|_| state.keys.sign_value(&claims))
         .map(|jws| format!("{jws}~"))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("credential signing: {e}")))
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("credential signing: {e}"),
+            )
+        })
 }
 
 /// Whether a credential-configuration id is one of the mso_mdoc entries
@@ -1102,13 +1121,7 @@ async fn mint_mdoc_credential(
                 .decode(s)
                 .ok()
         })
-        .and_then(|b| {
-            if b.len() == 32 {
-                Some(b)
-            } else {
-                None
-            }
-        })
+        .and_then(|b| if b.len() == 32 { Some(b) } else { None })
         .ok_or((
             StatusCode::BAD_REQUEST,
             "invalid_proof: the mdoc device key must be a P-256 JWK".to_string(),
@@ -1122,20 +1135,17 @@ async fn mint_mdoc_credential(
                 .decode(s)
                 .ok()
         })
-        .and_then(|b| {
-            if b.len() == 32 {
-                Some(b)
-            } else {
-                None
-            }
-        })
+        .and_then(|b| if b.len() == 32 { Some(b) } else { None })
         .ok_or((
             StatusCode::BAD_REQUEST,
             "invalid_proof: the mdoc device key must be a P-256 JWK".to_string(),
         ))?;
     let verifying = {
-        let point =
-            p256::EncodedPoint::from_affine_coordinates(x.as_slice().into(), y.as_slice().into(), false);
+        let point = p256::EncodedPoint::from_affine_coordinates(
+            x.as_slice().into(),
+            y.as_slice().into(),
+            false,
+        );
         p256::ecdsa::VerifyingKey::from_encoded_point(&point)
             .map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid device key: {e}")))?
     };
@@ -1188,8 +1198,16 @@ async fn mint_mdoc_credential(
     // EnsureMdocPidMandatoryDataElementsPresent check the set).
     let name = crate::jwt::derive_profile_name(
         None,
-        user_row.first_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
-        user_row.last_name.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        user_row
+            .first_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        user_row
+            .last_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
     );
     // RFC 9901 / SD-JWT §9.5 unlinkability: the credential's time
     // claims are ROUNDED to the hour so two same-dataset credentials
@@ -1202,42 +1220,86 @@ async fn mint_mdoc_credential(
         let t = chrono::Utc::now().timestamp();
         t - (t.rem_euclid(3600))
     };
-    let elements: Vec<(String, serde_json::Value)> = if doctype == sentin8::mdoc::namespaces::MDL_DOCTYPE {
+    let elements: Vec<(String, serde_json::Value)> = if doctype
+        == sentin8::mdoc::namespaces::MDL_DOCTYPE
+    {
         vec![
-            ("family_name".into(), serde_json::json!(user_row.last_name.clone().unwrap_or_default())),
-            ("given_name".into(), serde_json::json!(user_row.first_name.clone().unwrap_or_default())),
+            (
+                "family_name".into(),
+                serde_json::json!(user_row.last_name.clone().unwrap_or_default()),
+            ),
+            (
+                "given_name".into(),
+                serde_json::json!(user_row.first_name.clone().unwrap_or_default()),
+            ),
             ("birth_date".into(), serde_json::json!("1990-01-01")),
-            ("issue_date".into(), serde_json::json!(sentin8::mdoc::mso::tdate(now))),
+            (
+                "issue_date".into(),
+                serde_json::json!(sentin8::mdoc::mso::tdate(now)),
+            ),
             // The mDL expiry aligns with the MSO validity window (360 days, under
             // the DS certificate's 400-day notAfter - the mDL data-element
             // check reads the expiry as a tdate only, no cap constraint).
-            ("expiry_date".into(), serde_json::json!(sentin8::mdoc::mso::tdate(now + 360 * 86400))),
-            ("issuing_country".into(), serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into()))),
-            ("issuing_authority".into(), serde_json::json!("Sentin8 Certification Authority")),
-            ("document_number".into(), serde_json::json!(user_id.simple().to_string())),
+            (
+                "expiry_date".into(),
+                serde_json::json!(sentin8::mdoc::mso::tdate(now + 360 * 86400)),
+            ),
+            (
+                "issuing_country".into(),
+                serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into())),
+            ),
+            (
+                "issuing_authority".into(),
+                serde_json::json!("Sentin8 Certification Authority"),
+            ),
+            (
+                "document_number".into(),
+                serde_json::json!(user_id.simple().to_string()),
+            ),
             ("portrait".into(), serde_json::json!("")),
             ("driving_privileges".into(), serde_json::json!([])),
             ("un_distinguishing_sign".into(), serde_json::json!("USA")),
         ]
     } else {
         vec![
-            ("family_name".into(), serde_json::json!(user_row.last_name.clone().unwrap_or_default())),
-            ("given_name".into(), serde_json::json!(user_row.first_name.clone().unwrap_or_default())),
+            (
+                "family_name".into(),
+                serde_json::json!(user_row.last_name.clone().unwrap_or_default()),
+            ),
+            (
+                "given_name".into(),
+                serde_json::json!(user_row.first_name.clone().unwrap_or_default()),
+            ),
             // birth_date rides the ISO full-date form (tag 1004: the
             // EUDI PID Rulebook's rule - the suite's
             // EnsureMdocPidElementValuesAreValid checks it); the
             // __full_date__ marker json_to_cbor converts.
-            ("birth_date".into(), serde_json::json!({"__full_date__": "1990-01-01"})),
+            (
+                "birth_date".into(),
+                serde_json::json!({"__full_date__": "1990-01-01"}),
+            ),
             // The Rulebook's mandatory members (2.4): nationality +
             // place_of_birth - the suite's
             // EnsureMdocPidMandatoryDataElementsPresent requires them.
             // The Rulebook's value SHAPES (3.1.2): nationality = an
             // ARRAY of country codes (ISO 3166 alpha-2);
             // place_of_birth = the ISO map {locality, country}.
-            ("nationality".into(), serde_json::json!([user_row.country.clone().unwrap_or_else(|| "US".into())])),
-            ("place_of_birth".into(), serde_json::json!({"locality": "Sentin8 City", "country": user_row.country.clone().unwrap_or_else(|| "US".into())})),
-            ("issuing_country".into(), serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into()))),
-            ("issuing_authority".into(), serde_json::json!("Sentin8 Certification Authority")),
+            (
+                "nationality".into(),
+                serde_json::json!([user_row.country.clone().unwrap_or_else(|| "US".into())]),
+            ),
+            (
+                "place_of_birth".into(),
+                serde_json::json!({"locality": "Sentin8 City", "country": user_row.country.clone().unwrap_or_else(|| "US".into())}),
+            ),
+            (
+                "issuing_country".into(),
+                serde_json::json!(user_row.country.clone().unwrap_or_else(|| "US".into())),
+            ),
+            (
+                "issuing_authority".into(),
+                serde_json::json!("Sentin8 Certification Authority"),
+            ),
         ]
     };
     let _ = name;
@@ -1277,11 +1339,14 @@ async fn mint_mdoc_credential(
     // The DS signing key + certificate: the env's issuance chain (the
     // HAIP x5c mint's leaf-matched key - the SAME profile leaf/chain
     // the sd-jwt credentials sign with, DESIGN HAIP-X5C-1).
-    let (ds_key, ds_cert_b64) = mdoc_ds_material(state, headers, x5c_chain)
-        .await?;
+    let (ds_key, ds_cert_b64) = mdoc_ds_material(state, headers, x5c_chain).await?;
 
-    sentin8::mdoc::issuer_signed::build_issuer_signed(&built, &ds_key, &ds_cert_b64)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("mdoc signing: {e}")))
+    sentin8::mdoc::issuer_signed::build_issuer_signed(&built, &ds_key, &ds_cert_b64).map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("mdoc signing: {e}"),
+        )
+    })
 }
 
 /// Resolve the mdoc DS (document signer) key + certificate std-base64.
@@ -1300,9 +1365,10 @@ async fn mdoc_ds_material(
     // certificate - resolve the SIGNING key by the leaf (the same
     // leaf-matched rule as sign_value_typed_x5c, HAIP-X5C-1).
     if let Some(chain) = x5c_chain.filter(|c| !c.is_empty()) {
-        let leaf = chain
-            .first()
-            .ok_or((StatusCode::INTERNAL_SERVER_ERROR, "empty x5c chain".to_string()))?;
+        let leaf = chain.first().ok_or((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "empty x5c chain".to_string(),
+        ))?;
         let pem = sentin8::mdoc::x5c::x5c_leaf_pem(leaf)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
         let key = sentin8::mdoc::x5c::signing_key_matching_cert(&pem, &state.keys.es256_pems())
@@ -1310,20 +1376,14 @@ async fn mdoc_ds_material(
         return Ok((key, leaf.clone()));
     }
     // Fallback: the active ES256 key's self-issued certificate.
-    let cert = state
-        .keys
-        .es256_cert_chain_b64()
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "no ES256 signing material for the mdoc DS".to_string(),
-        ))?;
-    let key_pem = state
-        .keys
-        .es256_private_pem(None)
-        .ok_or((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "no ES256 private material for the mdoc DS".to_string(),
-        ))?;
+    let cert = state.keys.es256_cert_chain_b64().ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "no ES256 signing material for the mdoc DS".to_string(),
+    ))?;
+    let key_pem = state.keys.es256_private_pem(None).ok_or((
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "no ES256 private material for the mdoc DS".to_string(),
+    ))?;
     use p256::elliptic_curve::pkcs8::DecodePrivateKey;
     let secret = p256::SecretKey::from_pkcs8_pem(&key_pem)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("DS key: {e}")))?;
@@ -1395,11 +1455,7 @@ pub async fn credential(
                     .ok()
             })
             .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
-            .and_then(|h| {
-                h.get("kid")
-                    .and_then(|k| k.as_str())
-                    .map(str::to_string)
-            });
+            .and_then(|h| h.get("kid").and_then(|k| k.as_str()).map(str::to_string));
         let Some(pem) = state.keys.es256_private_pem(kid.as_deref()) else {
             return oid4vci_error(
                 StatusCode::BAD_REQUEST,
@@ -1455,7 +1511,11 @@ pub async fn credential(
                 "unknown_credential_identifier"
             } else if msg.starts_with(".unknown_credential_configuration") {
                 "unknown_credential_configuration"
-            } else if msg.contains("proof") || msg.contains("DPoP") || msg.contains("key attestation") || msg.contains("key-attestation") {
+            } else if msg.contains("proof")
+                || msg.contains("DPoP")
+                || msg.contains("key attestation")
+                || msg.contains("key-attestation")
+            {
                 "invalid_proof"
             } else {
                 "invalid_credential_request"
@@ -1481,7 +1541,9 @@ fn oid4vci_error(status: StatusCode, code: &str, desc: String) -> Response {
 /// endpoint's response with `x-fapi-interaction-id` - echoing the
 /// request's header value, or a fresh UUID when absent (the exact
 /// pattern the userinfo surface implements, FAPI 1.0 §6.2.2-1).
-pub fn fapi_interaction_header(headers: &HeaderMap) -> (axum::http::HeaderName, axum::http::HeaderValue) {
+pub fn fapi_interaction_header(
+    headers: &HeaderMap,
+) -> (axum::http::HeaderName, axum::http::HeaderValue) {
     let interaction = headers
         .get("x-fapi-interaction-id")
         .and_then(|v| v.to_str().ok())
@@ -1538,8 +1600,12 @@ async fn credential_impl(
     if claims.token_tp != "access" {
         return Err((StatusCode::UNAUTHORIZED, "not a user access token".into()));
     }
-    let user_id = Uuid::parse_str(&claims.sub)
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "token subject is not a user".to_string()))?;
+    let user_id = Uuid::parse_str(&claims.sub).map_err(|_| {
+        (
+            StatusCode::UNAUTHORIZED,
+            "token subject is not a user".to_string(),
+        )
+    })?;
     // The credential configuration is resolved BEFORE the scope check
     // (OID4VCI Final §7.2): an unknown configuration rejects with
     // `400 unknown_credential_configuration` regardless of scopes, and a
@@ -1637,17 +1703,22 @@ async fn credential_impl(
         let Some(jwts) = proofs.get("jwt") else {
             return Err((
                 StatusCode::BAD_REQUEST,
-                "only jwt proofs are supported (the proofs map key names the type)"
-                    .into(),
+                "only jwt proofs are supported (the proofs map key names the type)".into(),
             ));
         };
         if jwts.is_empty() {
-            return Err((StatusCode::BAD_REQUEST, "proofs.jwt must be non-empty".into()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "proofs.jwt must be non-empty".into(),
+            ));
         }
         jwts.clone()
     } else if let Some(proof) = req.proof.as_ref() {
         if proof.proof_type != "jwt" {
-            return Err((StatusCode::BAD_REQUEST, "only jwt proofs are supported".into()));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "only jwt proofs are supported".into(),
+            ));
         }
         vec![proof.jwt.clone()]
     } else {
@@ -1691,7 +1762,8 @@ async fn credential_impl(
             used_idx.push(candidate);
             candidate
         };
-        let cnf_jwk = verify_credential_proof(&state, &headers, proof_jwt, idx == 0, bearer).await?;
+        let cnf_jwk =
+            verify_credential_proof(&state, &headers, proof_jwt, idx == 0, bearer).await?;
 
         // Record the issuance (pending until mint below flips it). RLS:
         // the write runs in ONE transaction with the tenant context set
@@ -1729,7 +1801,12 @@ async fn credential_impl(
         }))
         .fetch_one(&mut *tx)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("credential record: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("credential record: {e}"),
+            )
+        })?;
         let _ = tx.commit().await;
 
         // HAIP x5c chain from the env profile (issuance leaf + chain).
@@ -1743,8 +1820,7 @@ async fn credential_impl(
         // the KEY'S OWN certificate - the credential always carries x5c
         // and the signature verifies against x5c[0].
         let issuance_chain = crate::wallet::pem_profile_to_x5c(
-            &crate::oauth::resolve_security_profile(&state.pool, &headers, "env")
-                .await,
+            &crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await,
         )
         .filter(|c| {
             !c.is_empty()
@@ -1809,11 +1885,12 @@ async fn credential_impl(
     // Unsupported alg/enc values answer `400 invalid_credential_request`
     // BEFORE minting (FailOnUnsupportedEncryptionAlgorithm).
     if let Some(enc_obj) = &req.credential_response_encryption {
-        let enc: crate::jwe::ResponseEncryption = serde_json::from_value(enc_obj.clone())
-            .map_err(|_| {
+        let enc: crate::jwe::ResponseEncryption =
+            serde_json::from_value(enc_obj.clone()).map_err(|_| {
                 (
                     StatusCode::BAD_REQUEST,
-                    "invalid_credential_request: credential_response_encryption is malformed".into(),
+                    "invalid_credential_request: credential_response_encryption is malformed"
+                        .into(),
                 )
             })?;
         // Validate alg/enc BEFORE any credential mint - the §12.2.4
@@ -1828,16 +1905,13 @@ async fn credential_impl(
             )
         })?;
         let payload = serde_json::json!({ "credentials": credentials_out });
-        let jwe = crate::jwe::encrypt_credential_response(
-            payload.to_string().as_bytes(),
-            &enc,
-        )
-        .map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                format!("invalid_credential_request: {e:?}"),
-            )
-        })?;
+        let jwe = crate::jwe::encrypt_credential_response(payload.to_string().as_bytes(), &enc)
+            .map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("invalid_credential_request: {e:?}"),
+                )
+            })?;
         return Ok({
             let mut resp = jwe.into_response();
             // axum renders a bare `String` body as text/plain; the §13.3
@@ -1906,7 +1980,10 @@ pub async fn deferred_credential(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let cnf: Option<serde_json::Value> = row.try_get("cnf_jwk").ok().flatten();
     let Some(cnf) = cnf else {
-        return Err((StatusCode::BAD_REQUEST, "transaction carries no wallet key".into()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "transaction carries no wallet key".into(),
+        ));
     };
 
     if status == "pending" {
@@ -1930,9 +2007,19 @@ pub async fn deferred_credential(
                 .map(|point| state.keys.binds_leaf_point(&point))
                 .unwrap_or(false)
     });
-    let credential =
-        mint_credential(&state, &headers, id, env_id, user_id, &cred_type, &cnf,
- None, 0, issuance_chain.as_deref()).await?;
+    let credential = mint_credential(
+        &state,
+        &headers,
+        id,
+        env_id,
+        user_id,
+        &cred_type,
+        &cnf,
+        None,
+        0,
+        issuance_chain.as_deref(),
+    )
+    .await?;
     Ok((
         StatusCode::OK,
         [(fapi_interaction_header(&headers))],
@@ -1967,7 +2054,10 @@ pub async fn notifications(
     match req.event.as_str() {
         "credential_received" | "credential_failed" => {}
         other => {
-            return Err((StatusCode::BAD_REQUEST, format!("unsupported event: {other}")));
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("unsupported event: {other}"),
+            ));
         }
     }
     if let Some(tx) = req.transaction_id {
@@ -2013,10 +2103,8 @@ mod tests {
         assert_eq!(jwk["crv"], "P-256");
         // The extracted JWK coordinates match the leaf key's raw point.
         let point = key.public_key().to_encoded_point(false);
-        let x = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(&point.as_bytes()[1..33]);
-        let y = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(&point.as_bytes()[33..65]);
+        let x = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&point.as_bytes()[1..33]);
+        let y = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&point.as_bytes()[33..65]);
         assert_eq!(jwk["x"], x);
         assert_eq!(jwk["y"], y);
     }
@@ -2049,10 +2137,22 @@ mod tests {
 
         let version = tlv(0xa0, &[0x02, 0x01, 0x00]); // [0] INTEGER v3
         let serial = tlv(0x02, &[0x01]); // INTEGER 1
-        let sig_alg = tlv(0x30, &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]);
+        let sig_alg = tlv(
+            0x30,
+            &[0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02],
+        );
         let name = tlv(0x30, &[]); // empty RDN sequence
         let validity = tlv(0x30, &[]);
-        let tbs_content = [version, serial, sig_alg, name.clone(), validity, name, spki.to_vec()].concat();
+        let tbs_content = [
+            version,
+            serial,
+            sig_alg,
+            name.clone(),
+            validity,
+            name,
+            spki.to_vec(),
+        ]
+        .concat();
         let tbs = tlv(0x30, &tbs_content);
         tlv(0x30, &tbs)
     }

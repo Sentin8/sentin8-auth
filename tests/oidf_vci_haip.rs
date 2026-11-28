@@ -639,7 +639,11 @@ async fn oidf_haip_posture_refresh_and_instance_key_binding() {
         .await
         .unwrap();
     let tok: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_default();
-    assert_eq!(ex_status, StatusCode::OK, "the attested exchange mints: {tok}");
+    assert_eq!(
+        ex_status,
+        StatusCode::OK,
+        "the attested exchange mints: {tok}"
+    );
     let refresh = tok["refresh_token"]
         .as_str()
         .expect("vci_haip posture issues a refresh token with NO offline_access (OC-27b)")
