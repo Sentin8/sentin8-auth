@@ -8972,17 +8972,6 @@ pub async fn userinfo(
         )
         .is_none();
     let _ = &resolved_env;
-    tracing::warn!(
-        target: "sentin8_auth::diag",
-        token_tp = %claims.token_tp,
-        platform_plane,
-        platform_claims,
-        cert_identity_caller,
-        env_id = %resolved_env,
-        cert_subject = ?headers.get("x-sentin8-client-cert-subject").and_then(|v| v.to_str().ok()),
-        cert_thumb = ?headers.get("x-sentin8-client-cert-thumbprint").and_then(|v| v.to_str().ok()),
-        "diag: userinfo projection inputs"
-    );
 
     // Delegated tokens resolve the ACT user's identity (
     // policy design ): step-5 live identity resolution sends the raw
