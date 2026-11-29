@@ -106,7 +106,7 @@ graph TD
     subgraph PLAT["Platform"]
         T["JWKS (RFC 7517) - rotation, PQ keys"] --> D
         U["Back-Channel Logout + session mgmt (OIDC BCN/SM) + webhooks"] --> V["Sentin8:Bus outbox"]
-        W["Admin API + RFW UI + Shield gate"] --> X["Users/roles/groups/clients/keys"]
+        W["Admin API + SDUI UI + Shield gate"] --> X["Users/roles/groups/clients/keys"]
     end
 ```
 

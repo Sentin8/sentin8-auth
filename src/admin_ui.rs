@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:Auth
 // SPDX-License-Identifier: Apache-2.0
 
-//! Sentin8:Auth Admin UI handlers - RFW definitions.
+//! Sentin8:Auth Admin UI handlers - SDUI definitions.
 //! Served from `GET /v1/admin/ui/{page}`, rendered by Sentin8:Dash at runtime.
 
 use crate::admin::TargetEnvQuery;
@@ -13,9 +13,9 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use sentin8::rfw::page::*;
-use sentin8::rfw::response::AdminUiResponse;
-use sentin8::rfw::widget::*;
+use sentin8::sdui::page::*;
+use sentin8::sdui::response::AdminUiResponse;
+use sentin8::sdui::widget::*;
 use sqlx::Row;
 
 /// Fetch admin ui.
@@ -23,11 +23,11 @@ use sqlx::Row;
     get,
     path = "/v1/admin/ui/{page}",
     params(
-        ("page" = String, Path, description = "RFW page name (overview, users, roles, …)"),
+        ("page" = String, Path, description = "SDUI page name (overview, users, roles, …)"),
         ("target_env_id" = String, Query, description = "Target env (RLS context)")
     ),
     responses(
-        (status = 200, description = "RFW page definition (rendered by Sentin8:Dash)", body = sentin8::rfw::AdminUiResponse),
+        (status = 200, description = "SDUI page definition (rendered by Sentin8:Dash)", body = sentin8::sdui::AdminUiResponse),
         (status = 403, description = "Caller lacks the admin scope"),
         (status = 404, description = "Unknown page"),
     ),
@@ -165,7 +165,7 @@ pub async fn get_admin_ui(
             ]))
             .build(),
         "users/new" => AdminPage::new("Create User")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "first_name".into(),
@@ -232,7 +232,7 @@ pub async fn get_admin_ui(
             }))
             .build(),
         "users/invite" => AdminPage::new("Invite User")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "email".into(),
@@ -289,7 +289,7 @@ pub async fn get_admin_ui(
             ]))
             .build(),
         "roles/new" => AdminPage::new("Create Role")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "name".into(),
@@ -327,7 +327,7 @@ pub async fn get_admin_ui(
             ]))
             .build(),
         "groups/new" => AdminPage::new("Create Group")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "name".into(),
@@ -352,7 +352,7 @@ pub async fn get_admin_ui(
             let role_id = page.strip_prefix("roles/").unwrap_or("");
             let submit = format!("/v1/admin/roles/{}/update", role_id);
             AdminPage::new("Edit Role")
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "name".into(),
@@ -385,7 +385,7 @@ pub async fn get_admin_ui(
             let group_id = page.strip_prefix("groups/").unwrap_or("");
             let submit = format!("/v1/admin/groups/{}/update", group_id);
             AdminPage::new("Edit Group")
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "name".into(),
@@ -458,7 +458,7 @@ pub async fn get_admin_ui(
             .build(),
  // ── api-keys/new - create API key form ──
         "api-keys/new" => AdminPage::new("Create API Key")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "name".into(),
@@ -489,7 +489,7 @@ pub async fn get_admin_ui(
             .build(),
  // ── connections/new - create enterprise connection form ──
         "connections/new" => AdminPage::new("Add Connection")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "name".into(),
@@ -536,7 +536,7 @@ pub async fn get_admin_ui(
             .build(),
  // ── applications/new - register OAuth client form ──
         "applications/new" => AdminPage::new("Register Application")
-            .widget(RemoteWidget::Form(WidgetForm {
+            .widget(SduiWidget::Form(WidgetForm {
                 fields: vec![
                     WidgetFormField {
                         key: "client_name".into(),
@@ -589,7 +589,7 @@ pub async fn get_admin_ui(
             let user_id = page.strip_prefix("users/").unwrap_or("");
             let submit = format!("/v1/admin/users/{}", user_id);
             AdminPage::new("Edit User")
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "first_name".into(),
@@ -629,7 +629,7 @@ pub async fn get_admin_ui(
             let conn_id = page.strip_prefix("connections/").unwrap_or("");
             let submit = format!("/v1/admin/enterprise-connections/{}", conn_id);
             AdminPage::new("Edit Connection")
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "name".into(), label: "Connection Name".into(),
@@ -665,7 +665,7 @@ pub async fn get_admin_ui(
             let app_id = page.strip_prefix("applications/").unwrap_or("");
             let submit = format!("/v1/admin/oauth-clients/{}", app_id);
             AdminPage::new("Edit Application")
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "client_name".into(), label: "Application Name".into(),
@@ -700,7 +700,7 @@ pub async fn get_admin_ui(
                     &format!("/v1/admin/roles/{}/members", role_id),
                     vec![],
                 ))
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "user_id".into(), label: "User ID".into(),
@@ -728,7 +728,7 @@ pub async fn get_admin_ui(
                     &format!("/v1/admin/groups/{}/members", group_id),
                     vec![],
                 ))
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "user_id".into(), label: "User ID".into(),
@@ -746,7 +746,7 @@ pub async fn get_admin_ui(
                     method: FormMethod::Post,
                 }))
  // - assign a role to the group (members inherit its scopes).
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "role_id".into(), label: "Role".into(),
@@ -792,7 +792,7 @@ pub async fn get_admin_ui(
             AdminPage::new("Security Profile")
                 .action(link_action("Detail Flags", "security/detail"))
                 .widget(card("Effective Profile", inherited))
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "profile".into(),
@@ -905,7 +905,7 @@ pub async fn get_admin_ui(
             AdminPage::new("Security Profile - Detail Flags")
                 .action(link_action("Back to Security", "security"))
                 .widget(card("Profile", &format!("Current selection: {} (changing the selection on the Security page resets these flags)", current.profile)))
-                .widget(RemoteWidget::Form(WidgetForm {
+                .widget(SduiWidget::Form(WidgetForm {
                     fields: vec![
                         WidgetFormField {
                             key: "require_par".into(), label: "Require PAR".into(),
@@ -999,8 +999,8 @@ fn col_s(key: &str, label: &str, sortable: bool) -> WidgetDataTableColumn {
     }
 }
 #[allow(dead_code)]
-fn data_table(columns: Vec<WidgetDataTableColumn>, endpoint: &str) -> RemoteWidget {
-    RemoteWidget::DataTable(WidgetDataTable {
+fn data_table(columns: Vec<WidgetDataTableColumn>, endpoint: &str) -> SduiWidget {
+    SduiWidget::DataTable(WidgetDataTable {
         columns,
         data_endpoint: endpoint.into(),
         sortable: true,
@@ -1015,8 +1015,8 @@ fn table_with_actions(
     columns: Vec<WidgetDataTableColumn>,
     endpoint: &str,
     row_actions: Vec<WidgetButton>,
-) -> RemoteWidget {
-    RemoteWidget::DataTable(WidgetDataTable {
+) -> SduiWidget {
+    SduiWidget::DataTable(WidgetDataTable {
         columns,
         data_endpoint: endpoint.into(),
         sortable: true,
@@ -1045,11 +1045,11 @@ fn row_action_post(label: &str, endpoint: &str) -> WidgetButton {
         icon: None,
     }
 }
-fn card(title: &str, body: &str) -> RemoteWidget {
-    RemoteWidget::Card(WidgetCard {
+fn card(title: &str, body: &str) -> SduiWidget {
+    SduiWidget::Card(WidgetCard {
         title: Some(title.into()),
         subtitle: None,
-        children: vec![RemoteWidget::Text(WidgetText {
+        children: vec![SduiWidget::Text(WidgetText {
             text: body.into(),
             text_type: WidgetTextType::Body,
             align: TextAlign::Left,
@@ -1058,7 +1058,7 @@ fn card(title: &str, body: &str) -> RemoteWidget {
         actions: vec![],
     })
 }
-fn text_form(desc: &str) -> RemoteWidget {
+fn text_form(desc: &str) -> SduiWidget {
     card("Configuration", desc)
 }
 fn link_action(label: &str, route: &str) -> AdminUiAction {

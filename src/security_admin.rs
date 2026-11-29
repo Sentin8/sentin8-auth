@@ -203,7 +203,7 @@ pub struct DetailFlags {
 }
 
 /// Read the env row's detail flags (None when the env row is absent).
-/// Simpler than `read_current` when only the flags are needed (RFW prefill).
+/// Simpler than `read_current` when only the flags are needed (SDUI prefill).
 /// Read detail flags.
 pub async fn read_detail_flags(
     pool: &sqlx::PgPool,

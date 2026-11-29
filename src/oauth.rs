@@ -4708,7 +4708,7 @@ pub async fn authorize(
     // check if the requested scopes match a `sentin8_consent_flows`
     // trigger pattern (glob). If a match is found, pass the `consent_flow`
     // param to the sign-in page so the auth-ui knows to render the
-    // vertical-specific consent UI (RFW) instead of the platform-default
+    // vertical-specific consent UI (SDUI) instead of the platform-default
     // simple approve/deny. Design: , .
     let consent_flow: Option<String> = if consent_required {
         let flows = sqlx::query!(r#"SELECT flow_id, trigger_patterns FROM consent_flows"#,)
@@ -9290,10 +9290,23 @@ pub async fn userinfo(
                     // userinfo stays a pure OIDC standard-claims document -
                     // the resolved roles/groups/scopes/client_id are the
                     // platform-plane consumer surface only.
-                    roles: platform_claims.then_some(roles),
-                    groups: platform_claims.then_some(groups),
-                    scopes: platform_claims.then_some(scopes),
-                    client_id: platform_claims
+                    //
+                    // Certificate-identity callers are the SAME exception
+                    // the delegated branch above already carves out
+                    // (DESIGN §9a.24): Shield's role resolver, the BFF
+                    // session-enrichment client and the auth→sys proxy
+                    // authenticate with a CA-verified platform-workload
+                    // certificate, never a DPoP proof. They present a HUMAN
+                    // access token and resolve the human's LIVE identity, so
+                    // omitting the exception here stripped `scopes` for every
+                    // tenant user and Shield's `resolve_identity` overwrote
+                    // the live set with `{}` - fail-closed, which surfaced as
+                    // a 403 on every app write even though the JWT carried
+                    // the scope.
+                    roles: (platform_claims || cert_identity_caller).then_some(roles),
+                    groups: (platform_claims || cert_identity_caller).then_some(groups),
+                    scopes: (platform_claims || cert_identity_caller).then_some(scopes),
+                    client_id: (platform_claims || cert_identity_caller)
                         .then_some(claims.client_id.clone())
                         .flatten(),
                     token_tp: None,

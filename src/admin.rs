@@ -792,7 +792,7 @@ pub struct RoleListResponse {
 }
 
 /// Deserialize permissions: accept either a JSON array of strings or a
-/// comma-separated string (from RFW forms). e.g. "sentin8:auth:users:read" becomes
+/// comma-separated string (from SDUI forms). e.g. "sentin8:auth:users:read" becomes
 /// ["sentin8:auth:users:read"], and ["a", "b"] stays ["a", "b"].
 fn deserialize_permissions<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
@@ -3364,7 +3364,7 @@ pub struct ApiKeyListResponse {
 #[derive(Debug, Deserialize, ToSchema)]
 /// Request body for createapikey.
 pub struct CreateApiKeyRequest {
-    /// Optional - the RFW form does not send it (env is resolved from the
+    /// Optional - the SDUI form does not send it (env is resolved from the
     /// token's tenant context); the auth-context env is used when absent.
     #[serde(default)]
     /// env identifier.
@@ -3375,7 +3375,7 @@ pub struct CreateApiKeyRequest {
     /// The name.
     pub name: String,
     /// Accepts either a JSON array or a single comma-separated string -
-    /// the RFW form sends text fields as strings (the field label is
+    /// the SDUI form sends text fields as strings (the field label is
     /// "Scopes (comma-separated)"). Same contract as role permissions.
     #[serde(default, deserialize_with = "deserialize_permissions")]
     /// The scopes.
@@ -4135,7 +4135,7 @@ pub struct CreateInvitationRequest {
     #[serde(default = "default_role")]
     /// The role.
     pub role: String,
-    /// TTL in days. RFW forms submit number fields as strings ("7") -
+    /// TTL in days. SDUI forms submit number fields as strings ("7") -
     /// accept both JSON numbers and numeric strings.
     #[serde(
         default = "default_invitation_ttl_days",
@@ -4150,7 +4150,7 @@ fn default_invitation_ttl_days() -> i64 {
 }
 
 /// Deserialize an i64 from either a JSON number or a numeric string
-/// (RFW number fields submit text). Non-numeric strings fall back to 0 -
+/// (SDUI number fields submit text). Non-numeric strings fall back to 0 -
 /// the handler's default (7) then applies via `unwrap_or`.
 fn deserialize_i64_lenient<'de, D>(deserializer: D) -> Result<i64, D::Error>
 where

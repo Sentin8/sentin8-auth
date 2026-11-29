@@ -147,13 +147,13 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/me/app-passwords/{id}",
             delete(crate::app_passwords::revoke_app_password),
         )
-        // ── Admin UI (RFW) ─────────────────────────────────────────────────
+        // ── Admin UI (SDUI) ─────────────────────────────────────────────────
         .route("/v1/admin/ui/{*page}", get(crate::admin_ui::get_admin_ui))
         // Consent accounts - fetch customer accounts for the consent
         // screen's account selection step. Proxied to the vertical service
         // that owns the matching consent flow.
         .route("/v1/auth/consent/accounts", get(handlers::consent_accounts))
-        // Consent RFW proxy - proxy consent UI/approve/deny to the vertical
+        // Consent SDUI proxy - proxy consent UI/approve/deny to the vertical
         // service that owns the matching consent flow .
         .route("/v1/auth/consent/ui", get(consent_proxy::proxy_consent_ui))
         .route(
@@ -196,10 +196,10 @@ pub fn build_router(state: AppState) -> Router {
             get(enterprise_connections::get_connection)
                 .put(enterprise_connections::update_connection)
                 .delete(enterprise_connections::delete_connection),
-        ) // POST alias for RFW row_action_post
+        ) // POST alias for SDUI row_action_post
         .route(
             "/v1/admin/enterprise-connections/{id}/delete",
-            post(crate::rfw_aliases::enterprise_connection_delete),
+            post(crate::sdui_aliases::enterprise_connection_delete),
         )
         .route(
             "/v1/sso/{connection_id}/authorize",
@@ -453,10 +453,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(admin::update_user)
                 .delete(admin::delete_user),
         )
-        // POST alias for RFW row_action_post (renderer only supports POST)
+        // POST alias for SDUI row_action_post (renderer only supports POST)
         .route(
             "/v1/admin/users/{id}/delete",
-            post(crate::rfw_aliases::user_delete),
+            post(crate::sdui_aliases::user_delete),
         )
         // Admin API - Roles
         .route(
@@ -469,10 +469,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(admin::update_role)
                 .delete(admin::delete_role),
         )
-        // POST alias for RFW form submission (renderer only supports POST)
+        // POST alias for SDUI form submission (renderer only supports POST)
         .route(
             "/v1/admin/roles/{id}/update",
-            post(crate::rfw_aliases::role_update),
+            post(crate::sdui_aliases::role_update),
         )
         .route(
             "/v1/admin/roles/{role_id}/members",
@@ -482,10 +482,10 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/admin/roles/{role_id}/members/{user_id}",
             delete(admin::remove_role_member),
         )
-        // POST alias for RFW row_action_post
+        // POST alias for SDUI row_action_post
         .route(
             "/v1/admin/roles/{id}/delete",
-            post(crate::rfw_aliases::role_delete),
+            post(crate::sdui_aliases::role_delete),
         )
         // Admin API - Groups (user-grouping)
         .route(
@@ -494,14 +494,14 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/v1/admin/groups/{id}",
-            get(crate::rfw_aliases::group_members_alias)
-                .put(crate::rfw_aliases::group_update)
-                .delete(crate::rfw_aliases::group_delete),
+            get(crate::sdui_aliases::group_members_alias)
+                .put(crate::sdui_aliases::group_update)
+                .delete(crate::sdui_aliases::group_delete),
         )
-        // POST alias for RFW form submission (renderer only supports POST)
+        // POST alias for SDUI form submission (renderer only supports POST)
         .route(
             "/v1/admin/groups/{id}/update",
-            post(crate::rfw_aliases::group_update),
+            post(crate::sdui_aliases::group_update),
         )
         .route(
             "/v1/admin/groups/{group_id}/members",
@@ -519,10 +519,10 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/admin/groups/{group_id}/roles/{role_id}",
             delete(admin::remove_group_role),
         )
-        // POST alias for RFW row_action_post
+        // POST alias for SDUI row_action_post
         .route(
             "/v1/admin/groups/{id}/delete",
-            post(crate::rfw_aliases::group_delete),
+            post(crate::sdui_aliases::group_delete),
         )
         // Admin API - OAuth Clients
         .route(
@@ -535,10 +535,10 @@ pub fn build_router(state: AppState) -> Router {
                 .put(admin::update_oauth_client)
                 .delete(admin::delete_oauth_client),
         )
-        // POST alias for RFW row_action_post
+        // POST alias for SDUI row_action_post
         .route(
             "/v1/admin/oauth-clients/{id}/delete",
-            post(crate::rfw_aliases::oauth_client_delete),
+            post(crate::sdui_aliases::oauth_client_delete),
         )
         // Admin API - OAuth Client Roles (app-role assignments to M2M clients)
         .route(
@@ -573,10 +573,10 @@ pub fn build_router(state: AppState) -> Router {
         // Admin API - Sessions
         .route("/v1/admin/sessions", get(admin::list_sessions))
         .route("/v1/admin/sessions/{id}", delete(admin::terminate_session))
-        // POST alias for RFW row_action_post
+        // POST alias for SDUI row_action_post
         .route(
             "/v1/admin/sessions/{id}/revoke",
-            post(crate::rfw_aliases::session_revoke),
+            post(crate::sdui_aliases::session_revoke),
         )
         // Admin API - Memberships & Invitations
         .route(

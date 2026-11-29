@@ -3444,7 +3444,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/enterprise-connections/{id}/delete` - RFW alias of\n`DELETE /v1/admin/enterprise-connections/{id}`.",
+        "summary": "`POST /v1/admin/enterprise-connections/{id}/delete` - SDUI alias of\n`DELETE /v1/admin/enterprise-connections/{id}`.",
         "operationId": "enterprise_connection_delete",
         "parameters": [
           {
@@ -4056,7 +4056,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/groups/{id}/delete` - RFW alias of\n`DELETE /v1/admin/groups/{id}`.",
+        "summary": "`POST /v1/admin/groups/{id}/delete` - SDUI alias of\n`DELETE /v1/admin/groups/{id}`.",
         "operationId": "group_delete",
         "parameters": [
           {
@@ -4102,7 +4102,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/groups/{id}/update` - RFW alias of\n`PUT /v1/admin/groups/{id}` (raw JSON body passthrough).",
+        "summary": "`POST /v1/admin/groups/{id}/update` - SDUI alias of\n`PUT /v1/admin/groups/{id}` (raw JSON body passthrough).",
         "operationId": "group_update",
         "parameters": [
           {
@@ -4745,7 +4745,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/oauth-clients/{id}/delete` - RFW alias of\n`DELETE /v1/admin/oauth-clients/{id}`.",
+        "summary": "`POST /v1/admin/oauth-clients/{id}/delete` - SDUI alias of\n`DELETE /v1/admin/oauth-clients/{id}`.",
         "operationId": "oauth_client_delete",
         "parameters": [
           {
@@ -5159,7 +5159,7 @@
         "tags": [
           "policy"
         ],
-        "summary": "`POST /v1/admin/policy-sets/disable` - disable the named sets (RFW row\naction).",
+        "summary": "`POST /v1/admin/policy-sets/disable` - disable the named sets (SDUI row\naction).",
         "operationId": "policy_disable",
         "requestBody": {
           "content": {
@@ -5191,7 +5191,7 @@
         "tags": [
           "policy"
         ],
-        "summary": "`POST /v1/admin/policy-sets/enforce` - switch the named sets to\nenforce mode (RFW row action).",
+        "summary": "`POST /v1/admin/policy-sets/enforce` - switch the named sets to\nenforce mode (SDUI row action).",
         "operationId": "policy_enforce",
         "requestBody": {
           "content": {
@@ -5223,7 +5223,7 @@
         "tags": [
           "policy"
         ],
-        "summary": "`POST /v1/admin/policy-sets/shadow` - switch the named sets to shadow\nmode (RFW row action).",
+        "summary": "`POST /v1/admin/policy-sets/shadow` - switch the named sets to shadow\nmode (SDUI row action).",
         "operationId": "policy_shadow",
         "requestBody": {
           "content": {
@@ -6055,7 +6055,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/roles/{id}/delete` - RFW alias of\n`DELETE /v1/admin/roles/{id}`.",
+        "summary": "`POST /v1/admin/roles/{id}/delete` - SDUI alias of\n`DELETE /v1/admin/roles/{id}`.",
         "operationId": "role_delete",
         "parameters": [
           {
@@ -6101,7 +6101,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/roles/{id}/update` - RFW alias of\n`PUT /v1/admin/roles/{id}` (form body passthrough).",
+        "summary": "`POST /v1/admin/roles/{id}/update` - SDUI alias of\n`PUT /v1/admin/roles/{id}` (form body passthrough).",
         "operationId": "role_update",
         "parameters": [
           {
@@ -6536,7 +6536,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/sessions/{id}/revoke` - RFW alias of\n`DELETE /v1/admin/sessions/{id}`.",
+        "summary": "`POST /v1/admin/sessions/{id}/revoke` - SDUI alias of\n`DELETE /v1/admin/sessions/{id}`.",
         "operationId": "session_revoke",
         "parameters": [
           {
@@ -6588,7 +6588,7 @@
           {
             "name": "page",
             "in": "path",
-            "description": "RFW page name (overview, users, roles, …)",
+            "description": "SDUI page name (overview, users, roles, …)",
             "required": true,
             "schema": {
               "type": "string"
@@ -6606,7 +6606,7 @@
         ],
         "responses": {
           "200": {
-            "description": "RFW page definition (rendered by Sentin8:Dash)",
+            "description": "SDUI page definition (rendered by Sentin8:Dash)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6906,7 +6906,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/users/{id}/delete` - RFW alias of\n`DELETE /v1/admin/users/{id}`.",
+        "summary": "`POST /v1/admin/users/{id}/delete` - SDUI alias of\n`DELETE /v1/admin/users/{id}`.",
         "operationId": "user_delete",
         "parameters": [
           {
@@ -7577,7 +7577,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The vertical's consent RFW page descriptor",
+            "description": "The vertical's consent SDUI page descriptor",
             "content": {
               "application/json": {
                 "schema": {
@@ -9176,7 +9176,7 @@
           "widgets": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteWidget"
+              "$ref": "#/components/schemas/SduiWidget"
             },
             "description": "The root widget tree."
           }
@@ -10753,7 +10753,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Optional - the RFW form does not send it (env is resolved from the\ntoken's tenant context); the auth-context env is used when absent.\nenv identifier."
+            "description": "Optional - the SDUI form does not send it (env is resolved from the\ntoken's tenant context); the auth-context env is used when absent.\nenv identifier."
           },
           "expires_at": {
             "type": [
@@ -10772,7 +10772,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Accepts either a JSON array or a single comma-separated string -\nthe RFW form sends text fields as strings (the field label is\n\"Scopes (comma-separated)\"). Same contract as role permissions.\nThe scopes."
+            "description": "Accepts either a JSON array or a single comma-separated string -\nthe SDUI form sends text fields as strings (the field label is\n\"Scopes (comma-separated)\"). Same contract as role permissions.\nThe scopes."
           },
           "user_id": {
             "type": [
@@ -11056,7 +11056,7 @@
           "ttl_days": {
             "type": "integer",
             "format": "int64",
-            "description": "TTL in days. RFW forms submit number fields as strings (\"7\") -\naccept both JSON numbers and numeric strings.\nThe ttl days."
+            "description": "TTL in days. SDUI forms submit number fields as strings (\"7\") -\naccept both JSON numbers and numeric strings.\nThe ttl days."
           }
         }
       },
@@ -13945,7 +13945,7 @@
       },
       "PolicyModeBody": {
         "type": "object",
-        "description": "`POST /v1/admin/policy-sets/{mode}` body (RFW row actions).",
+        "description": "`POST /v1/admin/policy-sets/{mode}` body (SDUI row actions).",
         "required": [
           "policy_set_name"
         ],
@@ -14048,7 +14048,7 @@
       },
       "PolicySetRow": {
         "type": "object",
-        "description": "One policy set in the list view (the RFW row shape).",
+        "description": "One policy set in the list view (the SDUI row shape).",
         "required": [
           "id",
           "policy_set_name",
@@ -14071,7 +14071,7 @@
           },
           "id": {
             "type": "string",
-            "description": "The set name; doubles as the RFW row id."
+            "description": "The set name; doubles as the SDUI row id."
           },
           "mode": {
             "type": "string",
@@ -14854,7 +14854,7 @@
           }
         }
       },
-      "RemoteWidget": {
+      "SduiWidget": {
         "oneOf": [
           {
             "type": "object",
@@ -14866,9 +14866,9 @@
               "children": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/RemoteWidget"
+                  "$ref": "#/components/schemas/SduiWidget"
                 },
-                "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`RemoteWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the RemoteWidget schema impl)."
+                "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`SduiWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the SduiWidget schema impl)."
               },
               "direction": {
                 "$ref": "#/components/schemas/ContainerDirection",
@@ -15089,9 +15089,9 @@
               "children": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/RemoteWidget"
+                  "$ref": "#/components/schemas/SduiWidget"
                 },
-                "description": "Card body widgets (`no_recursion` - see [`RemoteWidget`])."
+                "description": "Card body widgets (`no_recursion` - see [`SduiWidget`])."
               },
               "subtitle": {
                 "type": [
@@ -15193,9 +15193,9 @@
               "children": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/RemoteWidget"
+                  "$ref": "#/components/schemas/SduiWidget"
                 },
-                "description": "Child widgets (`no_recursion` - see [`RemoteWidget`])."
+                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
               },
               "spacing": {
                 "type": "number",
@@ -15220,9 +15220,9 @@
               "children": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/RemoteWidget"
+                  "$ref": "#/components/schemas/SduiWidget"
                 },
-                "description": "Child widgets (`no_recursion` - see [`RemoteWidget`])."
+                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
               },
               "spacing": {
                 "type": "number",
@@ -17857,9 +17857,9 @@
           "children": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteWidget"
+              "$ref": "#/components/schemas/SduiWidget"
             },
-            "description": "Card body widgets (`no_recursion` - see [`RemoteWidget`])."
+            "description": "Card body widgets (`no_recursion` - see [`SduiWidget`])."
           },
           "subtitle": {
             "type": [
@@ -17920,9 +17920,9 @@
           "children": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteWidget"
+              "$ref": "#/components/schemas/SduiWidget"
             },
-            "description": "Child widgets (`no_recursion` - see [`RemoteWidget`])."
+            "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
           },
           "spacing": {
             "type": "number",
@@ -17941,9 +17941,9 @@
           "children": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteWidget"
+              "$ref": "#/components/schemas/SduiWidget"
             },
-            "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`RemoteWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the RemoteWidget schema impl)."
+            "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`SduiWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the SduiWidget schema impl)."
           },
           "direction": {
             "$ref": "#/components/schemas/ContainerDirection",
@@ -18203,9 +18203,9 @@
           "children": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RemoteWidget"
+              "$ref": "#/components/schemas/SduiWidget"
             },
-            "description": "Child widgets (`no_recursion` - see [`RemoteWidget`])."
+            "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
           },
           "spacing": {
             "type": "number",
@@ -18309,7 +18309,7 @@
     },
     {
       "name": "admin-ui",
-      "description": "RFW pages served to Sentin8:Dash"
+      "description": "SDUI pages served to Sentin8:Dash"
     },
     {
       "name": "meta",

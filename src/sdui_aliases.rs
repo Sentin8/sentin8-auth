@@ -3,9 +3,9 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:Auth
 // SPDX-License-Identifier: Apache-2.0
 
-//! Annotated RFW POST-alias wrappers (Dash 28.14).
+//! Annotated SDUI POST-alias wrappers (Dash 28.14).
 //!
-//! The RFW renderer is POST-only, so row actions arrive as
+//! The SDUI renderer is POST-only, so row actions arrive as
 //! `POST /v1/admin/{resource}/{id}/{action}` instead of the canonical
 //! `PATCH/DELETE`. The canonical handlers (in `admin.rs` /
 //! `enterprise_connections.rs`) are already annotated at their canonical
@@ -21,7 +21,7 @@ use axum::Json;
 
 use crate::admin::TargetEnvQuery;
 
-/// `POST /v1/admin/users/{id}/delete` - RFW alias of
+/// `POST /v1/admin/users/{id}/delete` - SDUI alias of
 /// `DELETE /v1/admin/users/{id}`.
 #[utoipa::path(
     post,
@@ -47,7 +47,7 @@ pub async fn user_delete(
     crate::admin::delete_user(State(state), headers, Query(teq), Path(id)).await
 }
 
-/// `POST /v1/admin/roles/{id}/update` - RFW alias of
+/// `POST /v1/admin/roles/{id}/update` - SDUI alias of
 /// `PUT /v1/admin/roles/{id}` (form body passthrough).
 #[utoipa::path(
     post,
@@ -75,7 +75,7 @@ pub async fn role_update(
     crate::admin::update_role(State(state), headers, Query(teq), Path(id), Json(req)).await
 }
 
-/// `POST /v1/admin/roles/{id}/delete` - RFW alias of
+/// `POST /v1/admin/roles/{id}/delete` - SDUI alias of
 /// `DELETE /v1/admin/roles/{id}`.
 #[utoipa::path(
     post,
@@ -101,7 +101,7 @@ pub async fn role_delete(
     crate::admin::delete_role(State(state), headers, Query(teq), Path(id)).await
 }
 
-/// `POST /v1/admin/groups/{id}/update` - RFW alias of
+/// `POST /v1/admin/groups/{id}/update` - SDUI alias of
 /// `PUT /v1/admin/groups/{id}` (raw JSON body passthrough).
 #[utoipa::path(
     post,
@@ -129,7 +129,7 @@ pub async fn group_update(
     crate::admin::update_group(State(state), headers, Query(teq), Path(id), body).await
 }
 
-/// `POST /v1/admin/groups/{id}/delete` - RFW alias of
+/// `POST /v1/admin/groups/{id}/delete` - SDUI alias of
 /// `DELETE /v1/admin/groups/{id}`.
 #[utoipa::path(
     post,
@@ -155,7 +155,7 @@ pub async fn group_delete(
     crate::admin::delete_group(State(state), headers, Query(teq), Path(id)).await
 }
 
-/// `POST /v1/admin/oauth-clients/{id}/delete` - RFW alias of
+/// `POST /v1/admin/oauth-clients/{id}/delete` - SDUI alias of
 /// `DELETE /v1/admin/oauth-clients/{id}`.
 #[utoipa::path(
     post,
@@ -181,7 +181,7 @@ pub async fn oauth_client_delete(
     crate::admin::delete_oauth_client(State(state), headers, Query(teq), Path(id)).await
 }
 
-/// `POST /v1/admin/sessions/{id}/revoke` - RFW alias of
+/// `POST /v1/admin/sessions/{id}/revoke` - SDUI alias of
 /// `DELETE /v1/admin/sessions/{id}`.
 #[utoipa::path(
     post,
@@ -207,7 +207,7 @@ pub async fn session_revoke(
     crate::admin::terminate_session(State(state), headers, Query(teq), Path(id)).await
 }
 
-/// `POST /v1/admin/enterprise-connections/{id}/delete` - RFW alias of
+/// `POST /v1/admin/enterprise-connections/{id}/delete` - SDUI alias of
 /// `DELETE /v1/admin/enterprise-connections/{id}`.
 #[utoipa::path(
     post,

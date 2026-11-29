@@ -143,7 +143,7 @@ pub async fn policy_test_set(
 }
 
 /// `POST /v1/admin/policy-sets/enforce` - switch the named sets to
-/// enforce mode (RFW row action).
+/// enforce mode (SDUI row action).
 #[utoipa::path(
     post,
     path = "/v1/admin/policy-sets/enforce",
@@ -165,7 +165,7 @@ pub async fn policy_enforce(
 }
 
 /// `POST /v1/admin/policy-sets/shadow` - switch the named sets to shadow
-/// mode (RFW row action).
+/// mode (SDUI row action).
 #[utoipa::path(
     post,
     path = "/v1/admin/policy-sets/shadow",
@@ -186,7 +186,7 @@ pub async fn policy_shadow(
     admin_shadow_policy_set(State(state), headers, Query(q), body).await
 }
 
-/// `POST /v1/admin/policy-sets/disable` - disable the named sets (RFW row
+/// `POST /v1/admin/policy-sets/disable` - disable the named sets (SDUI row
 /// action).
 #[utoipa::path(
     post,

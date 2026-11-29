@@ -28,7 +28,7 @@ paths(
         crate::app_passwords::list_app_passwords,
         crate::app_passwords::create_app_password,
         crate::app_passwords::revoke_app_password,
- // ── Admin UI (RFW) ─────────────────────────────────────────────
+ // ── Admin UI (SDUI) ─────────────────────────────────────────────
         crate::admin_ui::get_admin_ui,
  // ── MFA ────────────────────────────────────────────────────────
         crate::mfa::enroll,
@@ -231,15 +231,15 @@ paths(
  // ── Internal ──────────────────────────────────────────────────
         crate::server::internal_keys_rotate,
         crate::server::jwks_endpoint,
-        crate::rfw_aliases::user_delete,
-        crate::rfw_aliases::role_update,
-        crate::rfw_aliases::role_delete,
-        crate::rfw_aliases::group_update,
-        crate::rfw_aliases::group_delete,
-        crate::rfw_aliases::group_members_alias,
-        crate::rfw_aliases::oauth_client_delete,
-        crate::rfw_aliases::session_revoke,
-        crate::rfw_aliases::enterprise_connection_delete,
+        crate::sdui_aliases::user_delete,
+        crate::sdui_aliases::role_update,
+        crate::sdui_aliases::role_delete,
+        crate::sdui_aliases::group_update,
+        crate::sdui_aliases::group_delete,
+        crate::sdui_aliases::group_members_alias,
+        crate::sdui_aliases::oauth_client_delete,
+        crate::sdui_aliases::session_revoke,
+        crate::sdui_aliases::enterprise_connection_delete,
     ),
     components(schemas(
 
@@ -411,7 +411,7 @@ paths(
         (name = "ciba", description = "Client-Initiated Backchannel Authentication"),
         (name = "app-passwords", description = "Self-service scoped app passwords"),
         (name = "policy", description = "Shield policy admin (inline-mounted generic-handler wrappers)"),
-        (name = "admin-ui", description = "RFW pages served to Sentin8:Dash"),
+        (name = "admin-ui", description = "SDUI pages served to Sentin8:Dash"),
         (name = "meta", description = "Liveness/service metadata"),
         (name = "delegation", description = "Delegation Gateway access-token endpoint (BFF)"),
     ),

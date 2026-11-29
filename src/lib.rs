@@ -11,7 +11,7 @@
 pub mod actor_tokens;
 /// Admin API - users, roles, groups, clients, keys, memberships.
 pub mod admin;
-/// Admin UI (RFW) handlers.
+/// Admin UI (SDUI) handlers.
 pub mod admin_ui;
 /// App-specific password credentials.
 pub mod app_passwords;
@@ -89,7 +89,7 @@ pub mod policy_docs;
 pub mod provision;
 /// Resource indicators (RFC 8707).
 pub mod resource_indicators;
-pub mod rfw_aliases;
+pub mod sdui_aliases;
 /// Relying-party metadata surfaces.
 pub mod rp_metadata;
 /// SCIM 2.0 user/group provisioning.
