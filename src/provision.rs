@@ -113,6 +113,121 @@ pub async fn provision_role(
     })))
 }
 
+/// `POST /v1/admin/provision/client_scopes` - widen a DCR client's scopes.
+///
+/// An installed app's OAuth client carries what its token may ASK FOR, and that
+/// set is fixed at Dynamic Client Registration. RFC 7592 can change it, but only
+/// with the registration access token - which Auth issues once, at DCR, and which
+/// the App deliberately does not retain (it stores no client credentials at all).
+/// So when a listing gains a scope, there was no way to widen an existing
+/// client: the role, the policy and the declaration all said yes, and the token
+/// came back short.
+///
+/// This is the narrow, explicit alternative to persisting that token in another
+/// service. The credential stays where it is minted: the caller never sees a
+/// client secret or a registration token, and Auth remains the only writer of
+/// `oauth_clients`.
+///
+/// Scoped deliberately. Unlike the other provisioning verbs this does NOT gate on
+/// blanket `sentin8:auth:admin:write` alone; it requires the caller to be
+/// provisioning, AND the client to already exist in the env the caller is
+/// provisioning into. A DCR client id is opaque and guessable only by leak, but a
+/// verb that rewrites what ANY client may request is a privilege-escalation
+/// primitive if it is unconstrained, so the env check is the containment.
+///
+/// The scope set is REPLACED, matching RFC 7592 §2.2 ("the authorization server
+/// MUST replace the client's metadata with the values in the request"): a caller
+/// that omits a scope is asking for it to be removed, and silently unioning would
+/// make revocation impossible.
+#[derive(Debug, Deserialize, ToSchema)]
+/// Request body for provisionclientscopes.
+pub struct ProvisionClientScopesRequest {
+    /// env identifier.
+    pub env_id: uuid::Uuid,
+    /// The DCR client id whose scopes are being replaced.
+    pub client_id: String,
+    /// The complete scope set the client should carry.
+    pub scopes: Vec<String>,
+}
+
+/// `POST /v1/admin/provision/client_scopes` - replace a DCR client's scopes.
+///
+/// @param state - Auth state.
+/// @param headers - Caller headers, bearer or mTLS.
+/// @param req - Client id, env, and the full replacement scope set.
+/// @returns The scopes now stored, so the caller can confirm rather than assume.
+pub async fn provision_client_scopes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProvisionClientScopesRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let _env = authorize_provisioning(&state, &headers).await?;
+    if req.client_id.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "client_id must not be empty".into(),
+        ));
+    }
+    if req.scopes.is_empty() {
+        // Refused for the same reason the listing-side reconcile refuses an
+        // empty declaration: stripping every scope off a live client locks its
+        // app out, and an empty list is far more likely a bug than an intent.
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "scopes must not be empty - refusing to strip a live client".into(),
+        ));
+    }
+
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    crate::admin::set_tenant_context(&mut conn, req.env_id).await;
+
+    // The client must belong to the env being provisioned into. Without this the
+    // verb would let a caller that may provision one tenant rewrite another
+    // tenant's client.
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT client_id FROM oauth_clients WHERE client_id = $1 AND env_id = $2",
+    )
+    .bind(&req.client_id)
+    .bind(req.env_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if existing.is_none() {
+        let _ = conn.rollback().await;
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("no client '{}' in env {}", req.client_id, req.env_id),
+        ));
+    }
+
+    let n = sqlx::query(
+        "UPDATE oauth_clients SET scopes = $2, updated_at = now() WHERE client_id = $1",
+    )
+    .bind(&req.client_id)
+    .bind(&req.scopes)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .rows_affected();
+    let _ = conn.commit().await;
+
+    tracing::info!(
+        client_id = %req.client_id,
+        env_id = %req.env_id,
+        scopes = req.scopes.len(),
+        "auth: replaced DCR client scope set (provisioning)"
+    );
+    Ok(Json(serde_json::json!({
+        "client_id": req.client_id,
+        "scopes": req.scopes,
+        "updated": n > 0,
+    })))
+}
+
 /// `POST /v1/admin/provision/role_nesting` - nest child under parent (idempotent).
 #[derive(Debug, Deserialize, ToSchema)]
 /// Request body for provisionrolenesting.
