@@ -24,11 +24,28 @@ const PG_ROLES: &[PgRole] = &[PgRole {
     // in the provisioning path (provision.rs / sentin8or_auth.rs §6.3)
     // and in delegation/ciba env resolution - the tables stay sys-owned;
     // auth only reads them under the FORCE-RLS tenant context.
-    cross_schema_grants: &[CrossSchemaGrant {
-        schema: "sys",
-        table: "environments",
-        privilege: "SELECT",
-    }],
+    cross_schema_grants: &[
+        CrossSchemaGrant {
+            schema: "sys",
+            table: "environments",
+            privilege: "SELECT",
+        },
+        // Branding read for the hosted UI's `GET /v1/branding` (the
+        // org -> env -> app merge; sentin8-sys DESIGN §3.1). Read-only -
+        // Sentin8:Dash owns every branding editor, auth never writes.
+        CrossSchemaGrant {
+            schema: "sys",
+            table: "branding",
+            privilege: "SELECT",
+        },
+        // The hosted UI resolves the tenant's org display name for the
+        // sign-in heading and document title.
+        CrossSchemaGrant {
+            schema: "sys",
+            table: "organizations",
+            privilege: "SELECT",
+        },
+    ],
 }];
 
 const ADMIN_UI_PAGES: &[AdminUiPage] = &[

@@ -14,12 +14,18 @@ pub struct BrandingResponse {
     /// The org display name (absent when empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization_name: Option<String>,
-    /// Org base + env override (env wins when non-empty).
+    /// Org base + env + app override (most specific non-empty wins).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo_url: Option<String>,
     /// The icon URL override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo_icon_url: Option<String>,
+    /// Light-theme logo URL (dark logos are invisible on a light card).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_url_light: Option<String>,
+    /// Light-theme icon URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_icon_url_light: Option<String>,
     /// Primary accent color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary_color: Option<String>,

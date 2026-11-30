@@ -947,30 +947,60 @@ pub(crate) async fn auto_add_to_app_groups(pool: &PgPool, user_id: Uuid, env_id:
 pub async fn branding(
     State(state): State<AppState>,
     headers: HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Json<crate::dtos::BrandingResponse> {
     //resolve tenant from TLS headers (fallback to hostname).
     let (org_id, env_id) = resolve_tenant_from_headers(&state.pool, &headers).await;
 
-    // Query merged org+env branding from sentin8_sys_branding (mirrors the App
-    // server's `fetch_merged_branding` logic - env overrides org per-field,
-    // non-empty wins). Falls back to safe defaults when the sentin8_sys_branding
-    // table is absent (e.g. fresh dev DB) so the hosted UI still renders.
-    let b = fetch_merged_branding(&state.pool, org_id, env_id)
+    // The authorize request's client_id selects the app scope. Only a client
+    // registered in THIS tenant is honored - an unknown/foreign id degrades to
+    // the env-merged result (a query param never widens a tenant read).
+    let client_id = q
+        .get("client_id")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let app_id = match client_id {
+        Some(cid) => {
+            // Validated in the same tenant context as the branding read.
+            let exists: Option<String> = {
+                let mut tx = match state.pool.begin().await {
+                    Ok(t) => t,
+                    Err(_) => return Json(empty_branding_response()),
+                };
+                let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+                    .bind(env_id)
+                    .execute(&mut *tx)
+                    .await;
+                let r = sqlx::query_scalar::<_, String>(
+                    "SELECT client_id FROM oauth_clients WHERE client_id = $1 AND env_id = $2",
+                )
+                .bind(&cid)
+                .bind(env_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .ok()
+                .flatten();
+                let _ = tx.commit().await;
+                r
+            };
+            exists
+        }
+        None => None,
+    };
+
+    // Query merged org+env(+app) branding (env overrides org, app overrides
+    // env, per-field, non-empty wins - sentin8-sys DESIGN §3.1). Falls back to
+    // safe defaults when the table is absent (fresh dev DB) so the hosted UI
+    // still renders.
+    let b = fetch_merged_branding(&state.pool, org_id, env_id, app_id.as_deref())
         .await
         .unwrap_or_default();
-    let org_name: Option<String> =
-        sqlx::query_scalar("SELECT display_name FROM sys.organizations WHERE id = $1")
-            .bind(org_id)
-            .fetch_optional(&state.pool)
-            .await
-            .ok()
-            .flatten()
-            .filter(|s: &String| !s.is_empty());
-
     Json(crate::dtos::BrandingResponse {
-        organization_name: org_name,
+        organization_name: fetch_org_display_name(&state.pool, org_id, env_id).await,
         logo_url: b.logo_url,
         logo_icon_url: b.logo_icon_url,
+        logo_url_light: b.logo_url_light,
+        logo_icon_url_light: b.logo_icon_url_light,
         primary_color: b.primary_color,
         accent_color: b.accent_color,
         theme_mode: Some(b.theme_mode.unwrap_or_else(|| "dark".to_string())),
@@ -980,6 +1010,51 @@ pub async fn branding(
         privacy_url: b.privacy_url,
         terms_url: b.terms_url,
     })
+}
+
+/// Read the org display name for the sign-in heading and document title.
+///
+/// `sys.organizations` is FORCE RLS'd: the SELECT admits the caller's own
+/// org only, and the tenant context is transaction-local, so the read runs
+/// inside its own transaction with the context set on the same connection
+/// (architecture-principles §4.3d). A failure answers `None` - the UI falls
+/// back to the brand name.
+async fn fetch_org_display_name(pool: &PgPool, org_id: Uuid, env_id: Uuid) -> Option<String> {
+    let mut tx = pool.begin().await.ok()?;
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut *tx)
+        .await;
+    let name: Option<String> =
+        sqlx::query_scalar("SELECT display_name FROM sys.organizations WHERE id = $1")
+            .bind(org_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .ok()
+            .flatten()
+            .filter(|s: &String| !s.is_empty());
+    let _ = tx.commit().await;
+    name
+}
+
+/// The all-empty branding answer used when the tenant context cannot be
+/// resolved (the UI renders platform defaults).
+fn empty_branding_response() -> crate::dtos::BrandingResponse {
+    crate::dtos::BrandingResponse {
+        organization_name: None,
+        logo_url: None,
+        logo_icon_url: None,
+        logo_url_light: None,
+        logo_icon_url_light: None,
+        primary_color: None,
+        accent_color: None,
+        theme_mode: Some("dark".to_string()),
+        font_family: None,
+        custom_css: None,
+        sign_in_text: None,
+        privacy_url: None,
+        terms_url: None,
+    }
 }
 
 /// `GET /v1/auth/client/display?client_id=...` - the DCR client display
@@ -1051,13 +1126,16 @@ pub async fn client_display(
     }))
 }
 
-/// Merged org→env branding from `sentin8_sys_branding`. Env overrides org per-field
-/// (non-empty wins). Used by the `GET /v1/branding` handler to drive the
-/// hosted Auth UI theme without a separate round-trip to Sys.
+/// Merged org→env→app branding from `sys.branding`. Each layer overrides the
+/// previous per-field (non-empty wins). Used by the `GET /v1/branding` handler
+/// to drive the hosted Auth UI theme in one round trip (sentin8-sys
+/// DESIGN §3.1).
 #[derive(Debug, Clone, Default)]
 struct MergedBranding {
     logo_url: Option<String>,
     logo_icon_url: Option<String>,
+    logo_url_light: Option<String>,
+    logo_icon_url_light: Option<String>,
     primary_color: Option<String>,
     accent_color: Option<String>,
     font_family: Option<String>,
@@ -1068,57 +1146,86 @@ struct MergedBranding {
     terms_url: Option<String>,
 }
 
-/// Fetch merged org→env branding from `sentin8_sys_branding`. Returns `Ok(default)`
-/// (all-`None`) when the table does not exist so the hosted UI still renders
-/// with the platform defaults.
+/// The shared branding projection. The table is schema-qualified
+/// (`sys.branding`) because auth's role search_path (`auth, sentin8,
+/// public`) does not carry `sys` - the declared cross-schema grant is what
+/// authorizes the read.
+const BRANDING_COLS: &str =
+    "logo_url, logo_icon_url, logo_url_light, logo_icon_url_light, primary_color, accent_color, font_family, theme_mode, custom_css, sign_in_text, privacy_url, terms_url";
+
+/// Fetch merged org -> env -> app branding from `sys.branding`.
+///
+/// The table is schema-qualified: auth's role search_path does not carry
+/// `sys`, and the declared cross-schema grant is what authorizes the read.
+///
+/// Layers are merged per field with non-empty-wins precedence, most specific
+/// last: org base, env override, app override (the OAuth `client_id`). When
+/// `app_id` is `None` the app layer is skipped. Returns `Ok(default)` (all
+/// `None`) rather than erroring when a row is absent, so the hosted UI always
+/// renders.
 async fn fetch_merged_branding(
     pool: &PgPool,
     org_id: Uuid,
     env_id: Uuid,
+    app_id: Option<&str>,
 ) -> Result<MergedBranding, sqlx::Error> {
-    // Org-level branding (scope='org', env_id IS NULL).
-    let org_row = sqlx::query(
-        r#"SELECT logo_url, logo_icon_url, primary_color, accent_color, font_family, theme_mode, custom_css, sign_in_text, privacy_url, terms_url
-             FROM branding
-            WHERE org_id = $1 AND scope = 'org' AND env_id IS NULL"#,
-    )
+    let mut tx = pool.begin().await?;
+    // RLS: the branding policies require an initialized context.
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut *tx)
+        .await;
+    let org_row = sqlx::query(&format!(
+        "SELECT {BRANDING_COLS} FROM sys.branding WHERE org_id = $1 AND env_id IS NULL AND scope = 'org'"
+    ))
     .bind(org_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    // Env-level branding (scope='env', env_id = $2).
-    let env_row = sqlx::query(
-        r#"SELECT logo_url, logo_icon_url, primary_color, accent_color, font_family, theme_mode, custom_css, sign_in_text, privacy_url, terms_url
-             FROM branding
-            WHERE org_id = $1 AND env_id = $2 AND scope = 'env'"#,
-    )
+    let env_row = sqlx::query(&format!(
+        "SELECT {BRANDING_COLS} FROM sys.branding WHERE org_id = $1 AND env_id = $2 AND scope = 'env'"
+    ))
     .bind(org_id)
     .bind(env_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    let pick = |org: &Option<sqlx::postgres::PgRow>,
-                env: &Option<sqlx::postgres::PgRow>,
-                col: &str|
-     -> Option<String> {
-        env.as_ref()
-            .and_then(|r| r.try_get::<Option<String>, _>(col).ok())
-            .flatten()
-            .or_else(|| {
-                org.as_ref()
-                    .and_then(|r| r.try_get::<Option<String>, _>(col).ok())
-                    .flatten()
-            })
+    let app_row = match app_id {
+        Some(id) => sqlx::query(&format!(
+            "SELECT {BRANDING_COLS} FROM sys.branding WHERE org_id = $1 AND env_id = $2 AND app_id = $3 AND scope = 'app'"
+        ))
+        .bind(org_id)
+        .bind(env_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?,
+        None => None,
+    };
+    tx.commit().await?;
+
+    // Most-specific layer wins: iterate layers in reverse, take the first
+    // non-empty value for each column.
+    let layers = [org_row, env_row, app_row];
+    let pick = |col: &str| -> Option<String> {
+        layers.iter().rev().find_map(|layer| {
+            layer
+                .as_ref()
+                .and_then(|r| r.try_get::<Option<String>, _>(col).ok())
+                .flatten()
+                .filter(|s| !s.is_empty())
+        })
     };
     Ok(MergedBranding {
-        logo_url: pick(&org_row, &env_row, "logo_url"),
-        logo_icon_url: pick(&org_row, &env_row, "logo_icon_url"),
-        primary_color: pick(&org_row, &env_row, "primary_color"),
-        accent_color: pick(&org_row, &env_row, "accent_color"),
-        font_family: pick(&org_row, &env_row, "font_family"),
-        theme_mode: pick(&org_row, &env_row, "theme_mode"),
-        custom_css: pick(&org_row, &env_row, "custom_css"),
-        sign_in_text: pick(&org_row, &env_row, "sign_in_text"),
-        privacy_url: pick(&org_row, &env_row, "privacy_url"),
-        terms_url: pick(&org_row, &env_row, "terms_url"),
+        logo_url: pick("logo_url"),
+        logo_icon_url: pick("logo_icon_url"),
+        logo_url_light: pick("logo_url_light"),
+        logo_icon_url_light: pick("logo_icon_url_light"),
+        primary_color: pick("primary_color"),
+        accent_color: pick("accent_color"),
+        font_family: pick("font_family"),
+        theme_mode: pick("theme_mode"),
+        custom_css: pick("custom_css"),
+        sign_in_text: pick("sign_in_text"),
+        privacy_url: pick("privacy_url"),
+        terms_url: pick("terms_url"),
     })
 }
 
