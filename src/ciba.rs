@@ -661,8 +661,21 @@ pub async fn bc_authorize(
     // (The old code INSERTed directly into a phantom `inbox` table - auth
     // has no inbox table and no grant - so the notification silently
     // never landed. The local post_outbox is the durable, retried path.)
+    //
+    // The requesting ENV travels with the lookup: the TLS layer injects
+    // `x-sentin8-env-id` from the verified client certificate (the same
+    // trust model as every other `X-Sentin8-*` header - client-supplied
+    // copies are stripped before injection), and it names the tenant this
+    // bc-authorize was served for. A login hint that also exists in another
+    // tenant must not route the approval request there.
+    let req_env_id = headers
+        .get("x-sentin8-env-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Uuid::parse_str(v).ok());
     if delivery == "decoupled_device" {
-        if let Some(user) = lookup_user_by_identifier(&state.pool, user_identifier).await {
+        if let Some(user) =
+            lookup_user_by_identifier(&state.pool, user_identifier, req_env_id).await
+        {
             // Use the env-scoped Auth URL passed by BFF for the verification
             // link, falling back to the platform issuer. BFF knows the
             // correct env-scoped Auth URL (e.g. https://auth.prod.ibank.local)
@@ -1264,8 +1277,11 @@ async fn identifier_matches_session(
 /// Returns the user's id, env, and contact email so the post_outbox
 /// notification (D2, RS §3) can address the customer. The tenant context
 /// is resolved from the user's env at the insert site.
-async fn lookup_user_by_identifier(pool: &sqlx::PgPool, identifier: &str) -> Option<UserLookup> {
-    use sqlx::Row;
+async fn lookup_user_by_identifier(
+    pool: &sqlx::PgPool,
+    identifier: &str,
+    req_env_id: Option<uuid::Uuid>,
+) -> Option<UserLookup> {
     // `auth.users` is FORCE RLS, so a bare-pool query sees ZERO rows: the
     // policy needs `sentin8_context_initialized()` AND
     // `env_id = sentin8_current_env_id()`. Without context the lookup
@@ -1285,46 +1301,85 @@ async fn lookup_user_by_identifier(pool: &sqlx::PgPool, identifier: &str) -> Opt
     // `emit_post_notification` documents).
     let mut tx = match pool.begin().await {
         Ok(t) => t,
-        Err(_) => return None,
+        Err(e) => {
+            tracing::warn!(error = %e, "ciba: user lookup could not open a tx");
+            return None;
+        }
     };
-    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1, '', '', '', false, false)")
-        .bind(crate::config::SYSTEM_ENV_ID)
-        .execute(&mut *tx)
-        .await;
-    // Try as UUID (sub claim).
-    if let Ok(uid) = uuid::Uuid::parse_str(identifier) {
-        if let Some(r) = sqlx::query("SELECT id, env_id, email FROM users WHERE id = $1")
-            .bind(uid)
-            .fetch_optional(&mut *tx)
-            .await
-            .ok()?
-        {
-            let found = UserLookup {
-                id: r.get("id"),
-                env_id: r.get("env_id"),
-                email: r.get("email"),
-            };
+    // ENV AFFINITY FIRST. The same email can legitimately exist in several
+    // tenants (a run-scoped e2e org recreates the persona in a fresh env each
+    // time; real banks have the same effect through separate identity
+    // realms). A bare cross-tenant lookup matches one of them arbitrarily, so
+    // the approval request was delivered to an inbox nobody was looking at:
+    // auth queued the notification for a user in env A while the customer's
+    // session - and the inbox they read - lives in env B.
+    //
+    // `bc_authorize` issues the request for ONE issuer/env, so prefer a user
+    // in the requesting env and keep the cross-tenant scan only as a
+    // fallback for identifier forms that carry no env (a platform flow).
+    if let Some(env_id) = req_env_id {
+        if let Some(found) = lookup_in_env(&mut tx, identifier, env_id).await {
             let _ = tx.commit().await;
             return Some(found);
         }
     }
-    // Try as email.
-    if let Some(r) = sqlx::query("SELECT id, env_id, email FROM users WHERE email = $1")
-        .bind(identifier)
-        .fetch_optional(&mut *tx)
-        .await
-        .ok()?
-    {
-        let found = UserLookup {
-            id: r.get("id"),
-            env_id: r.get("env_id"),
-            email: r.get("email"),
-        };
+    // Env-affine lookup found nothing - fall back to the cross-tenant scan.
+    if let Some(found) = lookup_in_env(&mut tx, identifier, crate::config::SYSTEM_ENV_ID).await {
         let _ = tx.commit().await;
         return Some(found);
     }
     let _ = tx.commit().await;
     None
+}
+
+/// Resolve `identifier` (a UUID `sub` first, then an email) inside ONE env.
+///
+/// The tenant context is set on the caller's transaction - the same
+/// connection the queries run on, because the setting is transaction-local.
+/// A failure to set it is fatal for the lookup: without context `auth.users`
+/// is FORCE-RLS-invisible and every query answers zero rows, which would be
+/// indistinguishable from "no such user" and would silently re-arm the
+/// cross-tenant fallback bug this affinity pass exists to fix.
+async fn lookup_in_env(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    identifier: &str,
+    env_id: uuid::Uuid,
+) -> Option<UserLookup> {
+    use sqlx::Row;
+
+    if let Err(e) = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut **tx)
+        .await
+    {
+        tracing::warn!(error = %e, %env_id, "ciba: tenant context could not be set");
+        return None;
+    }
+    if let Ok(uid) = Uuid::parse_str(identifier) {
+        if let Ok(Some(r)) = sqlx::query("SELECT id, env_id, email FROM users WHERE id = $1")
+            .bind(uid)
+            .fetch_optional(&mut **tx)
+            .await
+        {
+            return Some(UserLookup {
+                id: r.get("id"),
+                env_id: r.get("env_id"),
+                email: r.get("email"),
+            });
+        }
+    }
+    match sqlx::query("SELECT id, env_id, email FROM users WHERE email = $1")
+        .bind(identifier)
+        .fetch_optional(&mut **tx)
+        .await
+    {
+        Ok(Some(r)) => Some(UserLookup {
+            id: r.get("id"),
+            env_id: r.get("env_id"),
+            email: r.get("email"),
+        }),
+        _ => None,
+    }
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────
