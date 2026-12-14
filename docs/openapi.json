@@ -81,7 +81,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /.well-known/openid-credential-issuer` - OID4VCI issuer metadata\n(DESIGN §9a.7). Issuer-resolved like OIDC discovery (host context).",
+        "summary": "`GET /.well-known/openid-credential-issuer` - OID4VCI issuer metadata\n(DESIGN \u00a79a.7). Issuer-resolved like OIDC discovery (host context).",
         "operationId": "credential_issuer_metadata",
         "responses": {
           "200": {
@@ -103,7 +103,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /.well-known/openid-credential-verifier` - OID4VP verifier\nmetadata (DESIGN §9a.7): the client id, the response endpoints, and\nthe vp formats this verifier accepts. Mirrors the wallet_metadata\nconnection config (the same presentation definition the platform\nrequires) in the standard OID4VP metadata shape.",
+        "summary": "`GET /.well-known/openid-credential-verifier` - OID4VP verifier\nmetadata (DESIGN \u00a79a.7): the client id, the response endpoints, and\nthe vp formats this verifier accepts. Mirrors the wallet_metadata\nconnection config (the same presentation definition the platform\nrequires) in the standard OID4VP metadata shape.",
         "operationId": "credential_verifier_metadata",
         "responses": {
           "200": {
@@ -123,7 +123,7 @@
         "tags": [
           "oauth"
         ],
-        "summary": "Serve WebFinger (OIDC Discovery §2.1, DESIGN §9a).",
+        "summary": "Serve WebFinger (OIDC Discovery \u00a72.1, DESIGN \u00a79a).",
         "description": "# Errors\n- `400` when `resource` is missing or unparsable.\n- `404` when a `rel` filter names something other than the issuer rel.\n\nThe response never reveals whether the user exists: the same issuer\nlink is returned for any syntactically valid identifier at this\ntenant's host.",
         "operationId": "webfinger",
         "parameters": [
@@ -176,7 +176,7 @@
           "delegation"
         ],
         "summary": "`POST /delegate/access-token` - issue a cert-bound delegated token.",
-        "description": "The caller (BFF) presents EITHER its workload certificate (the\n`bff-delegator` identity - the TLS layer CA-verifies and injects the\nsubject; the boot-loaded registry map grants `sentin8:delegate:read`,\nauth DESIGN §4.3f; group DESIGN.md §3.1) OR a valid M2M Bearer token\nwith `sentin8:delegate:read` scope. A cert-bound M2M token keeps its\n`cnf` propagated to the delegated token so it inherits the binding.\nHandle delegate access token.",
+        "description": "The caller (BFF) presents EITHER its workload certificate (the\n`bff-delegator` identity - the TLS layer CA-verifies and injects the\nsubject; the boot-loaded registry map grants `sentin8:delegate:read`,\nauth DESIGN \u00a74.3f; group DESIGN.md \u00a73.1) OR a valid M2M Bearer token\nwith `sentin8:delegate:read` scope. A cert-bound M2M token keeps its\n`cnf` propagated to the delegated token so it inherits the binding.\nHandle delegate access token.",
         "operationId": "delegate_access_token",
         "requestBody": {
           "content": {
@@ -214,8 +214,8 @@
         "tags": [
           "oauth"
         ],
-        "summary": "`POST /device/verify` - the signed-in user submits the user_code to\napprove or DENY a device sign-in (RFC 8628 §3.3).",
-        "description": "this endpoint **requires a valid ACTIVE session** (cookie or\nBearer). The approving user is the session's user - `user_id`, `org_id`,\nand `env_id` are taken from the session, NEVER from the request body,\nso knowledge of a user_code alone can no longer mint tokens for an\narbitrary user. A `pending_mfa` session is rejected with a distinct\n401 (`mfa required`) - the second factor must complete before any\ndevice decision (MFA-SYNC, DESIGN §3).\nHandle device verify.",
+        "summary": "`POST /device/verify` - the signed-in user submits the user_code to\napprove or DENY a device sign-in (RFC 8628 \u00a73.3).",
+        "description": "this endpoint **requires a valid ACTIVE session** (cookie or\nBearer). The approving user is the session's user - `user_id`, `org_id`,\nand `env_id` are taken from the session, NEVER from the request body,\nso knowledge of a user_code alone can no longer mint tokens for an\narbitrary user. A `pending_mfa` session is rejected with a distinct\n401 (`mfa required`) - the second factor must complete before any\ndevice decision (MFA-SYNC, DESIGN \u00a73).\nHandle device verify.",
         "operationId": "device_verify",
         "requestBody": {
           "content": {
@@ -339,7 +339,7 @@
         "tags": [
           "oauth"
         ],
-        "summary": "`POST /oauth/attestation-challenge` - the HAIP bootstrap surface\n(`OAuth2-ATCA07-8`; the draft's challenge endpoint, §6.3 - the\nrequest method is POST, the response member is\n`attestation_challenge`, and `Cache-Control: no-store` is a MUST).\nServed even to an absent/invalid attestation (the endpoint is a\nnonce fountain; the enforcement is the PoP re-check at the token\nfamily).",
+        "summary": "`POST /oauth/attestation-challenge` - the HAIP bootstrap surface\n(`OAuth2-ATCA07-8`; the draft's challenge endpoint, \u00a76.3 - the\nrequest method is POST, the response member is\n`attestation_challenge`, and `Cache-Control: no-store` is a MUST).\nServed even to an absent/invalid attestation (the endpoint is a\nnonce fountain; the enforcement is the PoP re-check at the token\nfamily).",
         "operationId": "attestation_challenge_endpoint",
         "responses": {
           "200": {
@@ -534,7 +534,7 @@
           {
             "name": "prompt",
             "in": "path",
-            "description": "OIDC Core §3.1.2.1 `prompt` - space-delimited values. `none`\nrequires silent authentication (error=login_required without a\nvalid session); `login` forces re-authentication even when a\nsession exists. `consent` is accepted and treated as the default\n(the consent screen is shown when the client requires consent).\nDESIGN §9a.3.\nThe prompt.",
+            "description": "OIDC Core \u00a73.1.2.1 `prompt` - space-delimited values. `none`\nrequires silent authentication (error=login_required without a\nvalid session); `login` forces re-authentication even when a\nsession exists. `consent` is accepted and treated as the default\n(the consent screen is shown when the client requires consent).\nDESIGN \u00a79a.3.\nThe prompt.",
             "required": true,
             "schema": {
               "type": [
@@ -546,7 +546,7 @@
           {
             "name": "max_age",
             "in": "path",
-            "description": "OIDC Core §3.1.2.1 `max_age` - maximum allowable elapsed time\nsince the user last authenticated. When the existing session is\nolder, the user must re-authenticate before the code is issued.\nDESIGN §9a.3.\nThe max age.",
+            "description": "OIDC Core \u00a73.1.2.1 `max_age` - maximum allowable elapsed time\nsince the user last authenticated. When the existing session is\nolder, the user must re-authenticate before the code is issued.\nDESIGN \u00a79a.3.\nThe max age.",
             "required": true,
             "schema": {
               "type": [
@@ -559,7 +559,7 @@
           {
             "name": "claims",
             "in": "path",
-            "description": "OIDC Core §5.5 `claims` - JSON object with `id_token` and/or\n`userinfo` sub-objects selecting claims the client needs. The\nselection NARROWS scope-granted claims; it can never widen them\n(an essential claim the user never consented to is still refused\nby the scope gate). DESIGN §9a.3.\nThe claims.",
+            "description": "OIDC Core \u00a75.5 `claims` - JSON object with `id_token` and/or\n`userinfo` sub-objects selecting claims the client needs. The\nselection NARROWS scope-granted claims; it can never widen them\n(an essential claim the user never consented to is still refused\nby the scope gate). DESIGN \u00a79a.3.\nThe claims.",
             "required": true,
             "schema": {
               "type": [
@@ -571,7 +571,7 @@
           {
             "name": "acr_values",
             "in": "path",
-            "description": "OIDC Core §3.1.2.1 `acr_values` - space-delimited requested\nassurance levels. Echoed as the ID token's `acr` claim (first\nrequested value wins - the platform issues one effective\nassurance level per session, DESIGN §9a.11).\nThe acr values.",
+            "description": "OIDC Core \u00a73.1.2.1 `acr_values` - space-delimited requested\nassurance levels. Echoed as the ID token's `acr` claim (first\nrequested value wins - the platform issues one effective\nassurance level per session, DESIGN \u00a79a.11).\nThe acr values.",
             "required": true,
             "schema": {
               "type": [
@@ -583,7 +583,7 @@
           {
             "name": "ui_login_page",
             "in": "path",
-            "description": "Escape hatch: force the JS-free `/oauth/login` form instead of\nthe Flutter auth-ui (DESIGN §9a.11 - the non-JS client surface).\nThe ui login page.",
+            "description": "Escape hatch: force the JS-free `/oauth/login` form instead of\nthe Flutter auth-ui (DESIGN \u00a79a.11 - the non-JS client surface).\nThe ui login page.",
             "required": true,
             "schema": {
               "type": [
@@ -717,7 +717,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`GET /oauth/check-session` - the session-state verifier behind the\n`check_session_iframe` (design §9a.26): recomputes the OP hash over\n`(client_id, session_state-as-presented)` against EVERY active\nsession's own hash for the client (an RP may present any one of its\nsessions' states; a mismatch = changed). Answers the protocol's\nthree-word vocabulary in plain text (the iframe shim proxies it).",
+        "summary": "`GET /oauth/check-session` - the session-state verifier behind the\n`check_session_iframe` (design \u00a79a.26): recomputes the OP hash over\n`(client_id, session_state-as-presented)` against EVERY active\nsession's own hash for the client (an RP may present any one of its\nsessions' states; a mismatch = changed). Answers the protocol's\nthree-word vocabulary in plain text (the iframe shim proxies it).",
         "operationId": "check_session_status",
         "parameters": [
           {
@@ -743,7 +743,7 @@
         "tags": [
           "oauth"
         ],
-        "summary": "`GET /oauth/check-session/iframe` - the OIDC Session Management\npostMessage shim page (design §9a.26) - discovery's\n`check_session_iframe` target.",
+        "summary": "`GET /oauth/check-session/iframe` - the OIDC Session Management\npostMessage shim page (design \u00a79a.26) - discovery's\n`check_session_iframe` target.",
         "operationId": "check_session_iframe",
         "responses": {
           "200": {
@@ -761,7 +761,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`POST /oauth/credential` - issuance request (OID4VCI §7.2, DESIGN\n§9a.7). Authorized by an access token whose scope carries the\ncredential type; the proof JWT binds the wallet key.",
+        "summary": "`POST /oauth/credential` - issuance request (OID4VCI \u00a77.2, DESIGN\n\u00a79a.7). Authorized by an access token whose scope carries the\ncredential type; the proof JWT binds the wallet key.",
         "description": "# Errors\n- `400` unknown configuration or malformed proof.\n- `401` missing/invalid access token or proof verification failed.\n`POST /oauth/credential` - the JSON-error wrapper: OID4VCI Final\n7.4 - the issuance endpoint's failures render\n`{\"error\": \"invalid_proof|invalid_nonce|invalid_credential_request\",\n \"error_description\": \"...\"}` (the suite's\nVCIValidateCredentialErrorResponse reads the `error` STRING).",
         "operationId": "credential",
         "requestBody": {
@@ -806,7 +806,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "The OID4VCI credential-offer LANDING page (auth DESIGN §9a.20): the OIDF\nwallet plan opens `vci.credential_offer_endpoint` (our issuer URL) in the\nbrowser with the offer riding `credential_offer` (BY-VALUE) - the wallet\nrole's first hop. The landing handler resolves the bound client from the\npass-through query parameters the harness embeds in the endpoint URL (the\nsuite's UriComponentsBuilder preserves them), then 302s into the standard\nauthorize flow with `state` + `issuer_state` = the offer's issuer_state\n(the plan's VCIVerifyIssuerStateInAuthorizationRequest requires the request\nto echo its generated state).",
+        "summary": "The OID4VCI credential-offer LANDING page (auth DESIGN \u00a79a.20): the OIDF\nwallet plan opens `vci.credential_offer_endpoint` (our issuer URL) in the\nbrowser with the offer riding `credential_offer` (BY-VALUE) - the wallet\nrole's first hop. The landing handler resolves the bound client from the\npass-through query parameters the harness embeds in the endpoint URL (the\nsuite's UriComponentsBuilder preserves them), then 302s into the standard\nauthorize flow with `state` + `issuer_state` = the offer's issuer_state\n(the plan's VCIVerifyIssuerStateInAuthorizationRequest requires the request\nto echo its generated state).",
         "description": "# Errors\n`400` on a missing/malformed offer (unknown surface answers inline).",
         "operationId": "credentialOfferLanding",
         "responses": {
@@ -825,7 +825,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "The OID4VCI BY-REFERENCE offer DOCUMENT (auth DESIGN §9a.20 - the\nBY_REFERENCE offer document service): the suite's issuer-plan\nby-reference flow (`VCIFetchCredentialOfferFromCredentialOfferUri`)\nfetches `credential_offer_uri` SERVER-SIDE and parses the response\nbody as the Credential Offer JSON itself - the BY-VALUE landing (a\nbrowser redirect page) cannot serve that fetch (it demands the\n`credential_offer` query param and would answer 400 to the suite's\nplain GET). This endpoint returns the standalone offer document\n(OID4VCI-1FINAL §4.1: the offer is a JSON resource deliverable\ninline or by URI): a fresh `issuer_state`, the request-host-resolved\ncredential issuer, and the plan's configuration id. Stateless - the\nstate is consumed at the authorize step the suite drives after\nvalidating the offer, exactly like the landing's flow.",
+        "summary": "The OID4VCI BY-REFERENCE offer DOCUMENT (auth DESIGN \u00a79a.20 - the\nBY_REFERENCE offer document service): the suite's issuer-plan\nby-reference flow (`VCIFetchCredentialOfferFromCredentialOfferUri`)\nfetches `credential_offer_uri` SERVER-SIDE and parses the response\nbody as the Credential Offer JSON itself - the BY-VALUE landing (a\nbrowser redirect page) cannot serve that fetch (it demands the\n`credential_offer` query param and would answer 400 to the suite's\nplain GET). This endpoint returns the standalone offer document\n(OID4VCI-1FINAL \u00a74.1: the offer is a JSON resource deliverable\ninline or by URI): a fresh `issuer_state`, the request-host-resolved\ncredential issuer, and the plan's configuration id. Stateless - the\nstate is consumed at the authorize step the suite drives after\nvalidating the offer, exactly like the landing's flow.",
         "description": "# Errors\n`400` when the harness-bound `client_id`/`redirect_uri` params are\nmissing (the same binding contract as the landing).",
         "operationId": "credentialOfferDocument",
         "responses": {
@@ -885,7 +885,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /oauth/credentials/issuance-crl` - the env's ISSUANCE CA's\ncertificate revocation list (§9a.19x certificate-profile pass).",
+        "summary": "`GET /oauth/credentials/issuance-crl` - the env's ISSUANCE CA's\ncertificate revocation list (\u00a79a.19x certificate-profile pass).",
         "description": "The mdoc DS certificate (the profile's issuance leaf) names this URL\nas its CRL Distribution Point; the suite's `FetchMdocDsCertificateCrl`\nfetches it with `Accept: application/pkix-crl` and validates the ISO\n18013-5 CRL shape (issuer DN = the DS certificate's issuer, AKI match,\nsignature against the IACA key, v2 form, nextUpdate within 90 days).\nThe CRL is minted by the SEED (the holder of the issuance CA's key -\nthe 7-day validity covers the campaign window) and rides the env\nsecurity profile's `issuance_crl_der_b64`; this endpoint serves those\nbytes verbatim. An env without a profile CRL answers 404.",
         "operationId": "issuance_crl",
         "responses": {
@@ -1026,7 +1026,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`POST /oauth/deferred_credential` - poll a deferred transaction\n(OID4VCI §8.2, DESIGN §9a.7). Transactions mint on the same store;\na `pending` record answers the prescribed `error: issuance_pending`.",
+        "summary": "`POST /oauth/deferred_credential` - poll a deferred transaction\n(OID4VCI \u00a78.2, DESIGN \u00a79a.7). Transactions mint on the same store;\na `pending` record answers the prescribed `error: issuance_pending`.",
         "operationId": "deferred_credential",
         "requestBody": {
           "content": {
@@ -1084,7 +1084,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Device code + user_code + verification_uri (RFC 8628 §3.2)",
+            "description": "Device code + user_code + verification_uri (RFC 8628 \u00a73.2)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1108,7 +1108,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "The form_post continuation GET (`GET /oauth/form-post/{ref}`,\ndesign §9a.25): consume ONE stored payload and serve the HTML\nauto-submit form. A consumed/missing ref answers a terminal error\npage (the browser already missed its one shot - a redirect would\nloop).",
+        "summary": "The form_post continuation GET (`GET /oauth/form-post/{ref}`,\ndesign \u00a79a.25): consume ONE stored payload and serve the HTML\nauto-submit form. A consumed/missing ref answers a terminal error\npage (the browser already missed its one shot - a redirect would\nloop).",
         "operationId": "form_post_page",
         "parameters": [
           {
@@ -1349,7 +1349,7 @@
         "tags": [
           "oauth"
         ],
-        "summary": "`GET /oauth/login` - render the HTML login form (DESIGN §9a.8).\nThe authorize handler redirects here with the OAuth context in the\nquery string; it is signed into the hidden field.",
+        "summary": "`GET /oauth/login` - render the HTML login form (DESIGN \u00a79a.8).\nThe authorize handler redirects here with the OAuth context in the\nquery string; it is signed into the hidden field.",
         "operationId": "login_page",
         "parameters": [
           {
@@ -1445,7 +1445,7 @@
           {
             "name": "acr_values",
             "in": "path",
-            "description": "OIDC Core §3.1.2.1 acr_values - carried into the code record for\nthe ID-token acr echo (DESIGN §9a.11).",
+            "description": "OIDC Core \u00a73.1.2.1 acr_values - carried into the code record for\nthe ID-token acr echo (DESIGN \u00a79a.11).",
             "required": true,
             "schema": {
               "type": [
@@ -1473,7 +1473,7 @@
         "tags": [
           "oauth"
         ],
-        "summary": "`POST /oauth/login` - the form handler (DESIGN §9a.8). Verifies the\nsigned context, authenticates through the SAME password path as\n`/v1/sign-in` (rate limit + lockout + timing-safe rejection), creates\nthe session, and completes the authorization directly (code mint +\n302 to the redirect_uri).",
+        "summary": "`POST /oauth/login` - the form handler (DESIGN \u00a79a.8). Verifies the\nsigned context, authenticates through the SAME password path as\n`/v1/sign-in` (rate limit + lockout + timing-safe rejection), creates\nthe session, and completes the authorization directly (code mint +\n302 to the redirect_uri).",
         "description": "Invalid credentials re-render the page with `#error_message` (200 -\na login failure is not a protocol error, and the suite's DOM driver\nmust read the message).",
         "operationId": "login_submit",
         "requestBody": {
@@ -1544,7 +1544,7 @@
           {
             "name": "state",
             "in": "path",
-            "description": "DESIGN §9a.3 - the RP's opaque state, echoed on the\npost_logout_redirect_uri redirect (OIDC RP-Initiated Logout\n§2.1).\nThe state.",
+            "description": "DESIGN \u00a79a.3 - the RP's opaque state, echoed on the\npost_logout_redirect_uri redirect (OIDC RP-Initiated Logout\n\u00a72.1).\nThe state.",
             "required": true,
             "schema": {
               "type": [
@@ -1567,7 +1567,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /oauth/nonce` - issuance nonce (Final §8.1): a fresh c_nonce\nthe wallet's next proof echoes. Stored in Valkey (TTL 300s) - the\nproof check consumes it (FailOnInvalidNonce family: a random or\nreplayed nonce must answer the 400 `invalid_nonce` error shape).",
+        "summary": "`GET /oauth/nonce` - issuance nonce (Final \u00a78.1): a fresh c_nonce\nthe wallet's next proof echoes. Stored in Valkey (TTL 300s) - the\nproof check consumes it (FailOnInvalidNonce family: a random or\nreplayed nonce must answer the 400 `invalid_nonce` error shape).",
         "description": "# Errors\n- `500` nonce store unavailable.",
         "operationId": "issuance_nonce",
         "responses": {
@@ -1586,7 +1586,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /oauth/nonce` - issuance nonce (Final §8.1): a fresh c_nonce\nthe wallet's next proof echoes. Stored in Valkey (TTL 300s) - the\nproof check consumes it (FailOnInvalidNonce family: a random or\nreplayed nonce must answer the 400 `invalid_nonce` error shape).",
+        "summary": "`GET /oauth/nonce` - issuance nonce (Final \u00a78.1): a fresh c_nonce\nthe wallet's next proof echoes. Stored in Valkey (TTL 300s) - the\nproof check consumes it (FailOnInvalidNonce family: a random or\nreplayed nonce must answer the 400 `invalid_nonce` error shape).",
         "description": "# Errors\n- `500` nonce store unavailable.",
         "operationId": "issuance_nonce",
         "responses": {
@@ -1607,7 +1607,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`POST /oauth/notifications` - wallet event recording (OID4VCI §11.1).\nThe event lands in the credential row's `credential_data.notifications`\narray; failures never cascade (best-effort acknowledgment).",
+        "summary": "`POST /oauth/notifications` - wallet event recording (OID4VCI \u00a711.1).\nThe event lands in the credential row's `credential_data.notifications`\narray; failures never cascade (best-effort acknowledgment).",
         "operationId": "notifications",
         "requestBody": {
           "content": {
@@ -1770,7 +1770,7 @@
             }
           },
           "400": {
-            "description": "invalid_client_metadata / invalid_redirect_uri (RFC 7591 §3.3)"
+            "description": "invalid_client_metadata / invalid_redirect_uri (RFC 7591 \u00a73.3)"
           }
         },
         "security": []
@@ -1796,7 +1796,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Client configuration (RFC 7592 §2.2)",
+            "description": "Client configuration (RFC 7592 \u00a72.2)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2051,7 +2051,7 @@
             }
           },
           "400": {
-            "description": "invalid_request / invalid_grant / unsupported_grant_type (RFC 6749 §5.2 error JSON)"
+            "description": "invalid_request / invalid_grant / unsupported_grant_type (RFC 6749 \u00a75.2 error JSON)"
           },
           "401": {
             "description": "invalid_client (Basic auth rejected)"
@@ -2113,7 +2113,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /oauth/vci/vct/{slug}` - serve the Type Metadata document\n(§9a.30.2, A2). `200 application/json` for the PID family slugs\n(the sd-jwt catalog), `404` otherwise. The document is DETERMINISTIC\n(one JSON serialization) so the credential's `vct#integrity`\n`sha256-<base64>` pin (§7) verifies against the fetched bytes.",
+        "summary": "`GET /oauth/vci/vct/{slug}` - serve the Type Metadata document\n(\u00a79a.30.2, A2). `200 application/json` for the PID family slugs\n(the sd-jwt catalog), `404` otherwise. The document is DETERMINISTIC\n(one JSON serialization) so the credential's `vct#integrity`\n`sha256-<base64>` pin (\u00a77) verifies against the fetched bytes.",
         "operationId": "sd_jwt_vc_type_metadata",
         "parameters": [
           {
@@ -2147,7 +2147,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /oauth/vp/request/{request_id}` - the wallet's request_uri\nfetch (design §9a.27): serve the SIGNED request object (the same\nJWT the authorize-create minted). A POST with `request_uri_method=post`\ncarries `wallet_nonce` - the request object must echo it; the served\nobject is re-signed with the wallet nonce stamped. Single-use both\nways (the response consumes the same pending payload).",
+        "summary": "`GET /oauth/vp/request/{request_id}` - the wallet's request_uri\nfetch (design \u00a79a.27): serve the SIGNED request object (the same\nJWT the authorize-create minted). A POST with `request_uri_method=post`\ncarries `wallet_nonce` - the request object must echo it; the served\nobject is re-signed with the wallet nonce stamped. Single-use both\nways (the response consumes the same pending payload).",
         "operationId": "vp_request_object",
         "parameters": [
           {
@@ -2220,7 +2220,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`POST /oauth/vp/response` - the OID4VP direct_post(.jwt) response\nendpoint (design §9a.27): the wallet delivers the vp_token (form or\nJWE envelope) to the request's response_uri; the verification\nsucceeds with the §8.2 `{\"redirect_uri\"}` body.",
+        "summary": "`POST /oauth/vp/response` - the OID4VP direct_post(.jwt) response\nendpoint (design \u00a79a.27): the wallet delivers the vp_token (form or\nJWE envelope) to the request's response_uri; the verification\nsucceeds with the \u00a78.2 `{\"redirect_uri\"}` body.",
         "operationId": "vp_response",
         "responses": {
           "200": {
@@ -4165,7 +4165,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`GET /v1/admin/invitations` - list invitations (proxy → sys).\nList invitations.",
+        "summary": "`GET /v1/admin/invitations` - list invitations (proxy \u2192 sys).\nList invitations.",
         "operationId": "list_invitations",
         "parameters": [
           {
@@ -4226,7 +4226,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/invitations` - create an invitation (proxy → sys).\nCreate invitation.",
+        "summary": "`POST /v1/admin/invitations` - create an invitation (proxy \u2192 sys).\nCreate invitation.",
         "operationId": "invitation.send",
         "parameters": [
           {
@@ -4276,7 +4276,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/invitations/{id}/revoke` - revoke an invitation\n(proxy → sys).\nRevoke invitation.",
+        "summary": "`POST /v1/admin/invitations/{id}/revoke` - revoke an invitation\n(proxy \u2192 sys).\nRevoke invitation.",
         "operationId": "revoke_invitation",
         "parameters": [
           {
@@ -5421,6 +5421,39 @@
         "security": [
           {
             "sentin8:admin": []
+          }
+        ]
+      }
+    },
+    "/v1/admin/provision/client_scopes": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`POST /v1/admin/provision/client_scopes` - replace a DCR client's scopes.",
+        "description": "@param state - Auth state.\n@param headers - Caller headers, bearer or mTLS.\n@param req - Client id, env, and the full replacement scope set.\n@returns The scopes now stored, so the caller can confirm rather than assume.",
+        "operationId": "provision.client_scopes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionClientScopesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The scopes now stored for the client"
+          },
+          "403": {
+            "description": "Missing provisioning scope, or the client is not in the caller's env"
+          }
+        },
+        "security": [
+          {
+            "sentin8:auth:admin:write": []
           }
         ]
       }
@@ -6588,7 +6621,7 @@
           {
             "name": "page",
             "in": "path",
-            "description": "SDUI page name (overview, users, roles, …)",
+            "description": "SDUI page name (overview, users, roles, \u2026)",
             "required": true,
             "schema": {
               "type": "string"
@@ -7099,7 +7132,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/admin/webhooks/attempts/{outbox_id}/replay` - reset a failed\nwebhook delivery to pending (mirrors post's `replay_dlq`, auth DESIGN\n§10). Admin-gated; the relay picks the row up on its next tick.\nReplay a failed webhook delivery.",
+        "summary": "`POST /v1/admin/webhooks/attempts/{outbox_id}/replay` - reset a failed\nwebhook delivery to pending (mirrors post's `replay_dlq`, auth DESIGN\n\u00a710). Admin-gated; the relay picks the row up on its next tick.\nReplay a failed webhook delivery.",
         "operationId": "replay_failed",
         "parameters": [
           {
@@ -7318,7 +7351,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`GET /v1/auth/client/display?client_id=...` - the DCR client display\nmetadata (RFC 7591 §2.1: `logo_uri`/`policy_uri`/`tos_uri` are\n\"SHOULD be displayed to the End-User\"; the hosted sign-in UI renders\nthe REQUESTING client's identity - the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).\nAnonymous + tenant-resolved (the sign-in page is pre-session); an\nunknown/omitted client_id answers the empty shape (the UI renders\nnothing client-specific).",
+        "summary": "`GET /v1/auth/client/display?client_id=...` - the DCR client display\nmetadata (RFC 7591 \u00a72.1: `logo_uri`/`policy_uri`/`tos_uri` are\n\"SHOULD be displayed to the End-User\"; the hosted sign-in UI renders\nthe REQUESTING client's identity - the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).\nAnonymous + tenant-resolved (the sign-in page is pre-session); an\nunknown/omitted client_id answers the empty shape (the UI renders\nnothing client-specific).",
         "operationId": "client_display",
         "parameters": [
           {
@@ -7640,7 +7673,7 @@
           {
             "name": "format",
             "in": "path",
-            "description": "The DCQL credential-format pin (DESIGN §9a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves.",
+            "description": "The DCQL credential-format pin (DESIGN \u00a79a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves.",
             "required": true,
             "schema": {
               "type": [
@@ -7695,7 +7728,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Handle branding.\nMerged org→env branding for the hosted Auth UI (env overrides org per-field).",
+        "summary": "Handle branding.\nMerged org\u2192env branding for the hosted Auth UI (env overrides org per-field).",
         "operationId": "branding",
         "responses": {
           "200": {
@@ -7710,6 +7743,48 @@
           },
           "401": {
             "description": "No valid tenant context could be resolved from the request"
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/branding/font": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`GET /v1/branding/font?client_id=...` - the tenant's brand typeface,\nre-served from THIS origin.",
+        "description": "The hosted UI must render the tenant's face, but the platform CSP is\n`font-src 'self'`, so the browser will not load it from the tenant's own\nhost. Auth fetches the merged `font_url` server-side and streams the bytes\nback same-origin, which keeps the CSP untouched and means the browser never\ntalks to a third origin.\n\nGuard rails: only `https` targets, a bounded timeout, a size cap, and a\nfont content-type allowlist. Anything else answers 404 - the UI then keeps\nits compiled face, which is the same graceful degradation as an absent font.",
+        "operationId": "branding_font",
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "description": "The authorize request's client_id (selects the app scope)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant brand typeface bytes",
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No tenant font configured, or the target is not servable"
           }
         },
         "security": []
@@ -7839,7 +7914,7 @@
         "tags": [
           "wallet"
         ],
-        "summary": "`GET /v1/crl/{kid}` - the given persisted signing key's self-issued\ncertificate's revocation list (§9a.19x certificate-profile pass, the\nplain posture).",
+        "summary": "`GET /v1/crl/{kid}` - the given persisted signing key's self-issued\ncertificate's revocation list (\u00a79a.19x certificate-profile pass, the\nplain posture).",
         "description": "The plain-posture mdoc DS certificate is the key's self-issued\ncertificate whose issuer IS the leaf itself - the ISO CRL profile\nrequires the CRL's issuer to equal that DN and the signature to\nverify against the same key, so auth mints the CRL per request from\nthe key's own material (7-day nextUpdate, AKI + CRL Number, no\nentries). Unknown `kid` or a key without a certificate answers 404.",
         "operationId": "key_crl",
         "parameters": [
@@ -7965,7 +8040,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/internal/keys/rotate` - Sentin8:Cron proxy-back target for\nautomated JWKS rotation (AUTH-1, auth DESIGN §10). Generates and\npersists a new signing key; the JWKS reader keeps every key published,\nso tokens signed by the previous key stay verifiable for overlap.",
+        "summary": "`POST /v1/internal/keys/rotate` - Sentin8:Cron proxy-back target for\nautomated JWKS rotation (AUTH-1, auth DESIGN \u00a710). Generates and\npersists a new signing key; the JWKS reader keeps every key published,\nso tokens signed by the previous key stay verifiable for overlap.",
         "operationId": "internal_keys_rotate",
         "responses": {
           "200": {
@@ -8158,7 +8233,7 @@
           "mfa"
         ],
         "summary": "`POST /v1/mfa/verify` - verify a TOTP code.",
-        "description": "Behavior depends on the request:\n- `factor_id` present → enrollment verification: confirm the pending\n\nfactor, set status=active, set `mfa_enabled=true` on the user, clear\n`secret_preview`.\n- `pending_token_id` present → sign-in MFA verification: look up the\n\nuser's active TOTP factor, verify the code, and activate the pending\nsession.\n\nVerify it.",
+        "description": "Behavior depends on the request:\n- `factor_id` present \u2192 enrollment verification: confirm the pending\n\nfactor, set status=active, set `mfa_enabled=true` on the user, clear\n`secret_preview`.\n- `pending_token_id` present \u2192 sign-in MFA verification: look up the\n\nuser's active TOTP factor, verify the code, and activate the pending\nsession.\n\nVerify it.",
         "operationId": "verify",
         "requestBody": {
           "content": {
@@ -9252,7 +9327,7 @@
             }
           }
         ],
-        "description": "The response from an admin UI endpoint.\n\n- `GET /v1/admin/ui/{page}` → `AdminUiResponse::Page(page_def)`\n- `POST /v1/admin/{resource}` → `AdminUiResponse::Page(updated_page_def)` or `AdminUiResponse::Redirect(route)`"
+        "description": "The response from an admin UI endpoint.\n\n- `GET /v1/admin/ui/{page}` \u2192 `AdminUiResponse::Page(page_def)`\n- `POST /v1/admin/{resource}` \u2192 `AdminUiResponse::Page(updated_page_def)` or `AdminUiResponse::Redirect(route)`"
       },
       "ApiKeyListResponse": {
         "type": "object",
@@ -9636,13 +9711,13 @@
               "string",
               "null"
             ],
-            "description": "OIDC Core §3.1.2.1 acr_values - carried from the authorize step\n(or the login form context) into the code record for the ID-token\n`acr` echo (DESIGN §9a.11).\nThe acr values."
+            "description": "OIDC Core \u00a73.1.2.1 acr_values - carried from the authorize step\n(or the login form context) into the code record for the ID-token\n`acr` echo (DESIGN \u00a79a.11).\nThe acr values."
           },
           "authorization_details": {
             "description": "RFC 9396 authorization_details - validated against the\nclient's registered types; stored in the code record and echoed\ninto the ID token.\nThe authorization details."
           },
           "claims": {
-            "description": "OIDC Core §5.5 claims request - carried from the authorize step\nand applied at ID-token mint as a claim selection (DESIGN §9a.3).\nAccepts the JSON object OR the object-as-STRING (the hosted UI\nforwards the authorize request's claims parameter verbatim).\nThe claims."
+            "description": "OIDC Core \u00a75.5 claims request - carried from the authorize step\nand applied at ID-token mint as a claim selection (DESIGN \u00a79a.3).\nAccepts the JSON object OR the object-as-STRING (the hosted UI\nforwards the authorize request's claims parameter verbatim).\nThe claims."
           },
           "client_id": {
             "type": "string",
@@ -9681,7 +9756,7 @@
               "string",
               "null"
             ],
-            "description": "The PAR interaction key (the code issuance marks the request_uri\nused - auth DESIGN §9a.19)."
+            "description": "The PAR interaction key (the code issuance marks the request_uri\nused - auth DESIGN \u00a79a.19)."
           },
           "redirect_uri": {
             "type": "string",
@@ -9706,7 +9781,7 @@
               "string",
               "null"
             ],
-            "description": "The authorize CELL's response_type (DESIGN §9a.13): the code/\"\nid_token hybrid cells deliver the id_token member in the\nFRAGMENT response; the record stamps it for the exchange check.\nThe response type."
+            "description": "The authorize CELL's response_type (DESIGN \u00a79a.13): the code/\"\nid_token hybrid cells deliver the id_token member in the\nFRAGMENT response; the record stamps it for the exchange check.\nThe response type."
           },
           "scope": {
             "type": "string",
@@ -9746,7 +9821,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC Core §3.1.2.1 `acr_values` - space-delimited requested\nassurance levels. Echoed as the ID token's `acr` claim (first\nrequested value wins - the platform issues one effective\nassurance level per session, DESIGN §9a.11).\nThe acr values."
+            "description": "OIDC Core \u00a73.1.2.1 `acr_values` - space-delimited requested\nassurance levels. Echoed as the ID token's `acr` claim (first\nrequested value wins - the platform issues one effective\nassurance level per session, DESIGN \u00a79a.11).\nThe acr values."
           },
           "authorization_details": {
             "description": "RFC 9396 Rich Authorization Requests - JSON array of\n`authorization_details` objects. Validated against the client's\nregistered `authorization_details_types`; stored in the code record\nand echoed into the ID token.\nThe authorization details."
@@ -9756,7 +9831,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC Core §5.5 `claims` - JSON object with `id_token` and/or\n`userinfo` sub-objects selecting claims the client needs. The\nselection NARROWS scope-granted claims; it can never widen them\n(an essential claim the user never consented to is still refused\nby the scope gate). DESIGN §9a.3.\nThe claims."
+            "description": "OIDC Core \u00a75.5 `claims` - JSON object with `id_token` and/or\n`userinfo` sub-objects selecting claims the client needs. The\nselection NARROWS scope-granted claims; it can never widen them\n(an essential claim the user never consented to is still refused\nby the scope gate). DESIGN \u00a79a.3.\nThe claims."
           },
           "client_id": {
             "type": "string",
@@ -9789,7 +9864,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "OIDC Core §3.1.2.1 `max_age` - maximum allowable elapsed time\nsince the user last authenticated. When the existing session is\nolder, the user must re-authenticate before the code is issued.\nDESIGN §9a.3.\nThe max age."
+            "description": "OIDC Core \u00a73.1.2.1 `max_age` - maximum allowable elapsed time\nsince the user last authenticated. When the existing session is\nolder, the user must re-authenticate before the code is issued.\nDESIGN \u00a79a.3.\nThe max age."
           },
           "nonce": {
             "type": [
@@ -9803,7 +9878,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC Core §3.1.2.1 `prompt` - space-delimited values. `none`\nrequires silent authentication (error=login_required without a\nvalid session); `login` forces re-authentication even when a\nsession exists. `consent` is accepted and treated as the default\n(the consent screen is shown when the client requires consent).\nDESIGN §9a.3.\nThe prompt."
+            "description": "OIDC Core \u00a73.1.2.1 `prompt` - space-delimited values. `none`\nrequires silent authentication (error=login_required without a\nvalid session); `login` forces re-authentication even when a\nsession exists. `consent` is accepted and treated as the default\n(the consent screen is shown when the client requires consent).\nDESIGN \u00a79a.3.\nThe prompt."
           },
           "redirect_uri": {
             "type": [
@@ -9867,7 +9942,7 @@
               "boolean",
               "null"
             ],
-            "description": "Escape hatch: force the JS-free `/oauth/login` form instead of\nthe Flutter auth-ui (DESIGN §9a.11 - the non-JS client surface).\nThe ui login page."
+            "description": "Escape hatch: force the JS-free `/oauth/login` form instead of\nthe Flutter auth-ui (DESIGN \u00a79a.11 - the non-JS client surface).\nThe ui login page."
           }
         }
       },
@@ -9953,6 +10028,13 @@
             ],
             "description": "Type family override."
           },
+          "font_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tenant's brand typeface file. The hosted UI never fetches this\nfrom the tenant's origin (CSP is `font-src 'self'`); it loads from\n`/v1/branding/font`, which re-serves these bytes same-origin."
+          },
           "logo_icon_url": {
             "type": [
               "string",
@@ -9960,12 +10042,26 @@
             ],
             "description": "The icon URL override."
           },
+          "logo_icon_url_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Light-theme icon URL."
+          },
           "logo_url": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Org base + env override (env wins when non-empty)."
+            "description": "Org base + env + app override (most specific non-empty wins)."
+          },
+          "logo_url_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Light-theme logo URL (dark logos are invisible on a light card)."
           },
           "organization_name": {
             "type": [
@@ -10126,7 +10222,7 @@
               "string",
               "null"
             ],
-            "description": "CIBA §7.1 - space-delimited requested acr values; the FIRST entry\nechoes back as the ID token's `acr` claim (FAPI-CIBA 5.2.2-8)."
+            "description": "CIBA \u00a77.1 - space-delimited requested acr values; the FIRST entry\nechoes back as the ID token's `acr` claim (FAPI-CIBA 5.2.2-8)."
           },
           "act_email": {
             "type": [
@@ -10161,7 +10257,7 @@
               "string",
               "null"
             ],
-            "description": "CIBA §7.1 - the assertion type accompanying `client_assertion`\n(MUST be urn:ietf:params:oauth:client-assertion-type:jwt-bearer\nwhen the assertion is present)."
+            "description": "CIBA \u00a77.1 - the assertion type accompanying `client_assertion`\n(MUST be urn:ietf:params:oauth:client-assertion-type:jwt-bearer\nwhen the assertion is present)."
           },
           "client_id": {
             "type": [
@@ -10217,7 +10313,7 @@
               "string",
               "null"
             ],
-            "description": "CIBA §7.1 signed request object (DESIGN §9a.7) - a JWT signed\nby the client's registered keys carrying the CIBA parameters.\nWhen present (or fetched via `request_uri`), its parameters\nREPLACE the unsigned form parameters.\nThe request."
+            "description": "CIBA \u00a77.1 signed request object (DESIGN \u00a79a.7) - a JWT signed\nby the client's registered keys carrying the CIBA parameters.\nWhen present (or fetched via `request_uri`), its parameters\nREPLACE the unsigned form parameters.\nThe request."
           },
           "request_mode": {
             "type": [
@@ -10231,7 +10327,7 @@
               "string",
               "null"
             ],
-            "description": "CIBA §7.1 - https URI hosting the signed request object (same\nfetch mechanics as JAR `request_uri`).\nThe request URI."
+            "description": "CIBA \u00a77.1 - https URI hosting the signed request object (same\nfetch mechanics as JAR `request_uri`).\nThe request URI."
           },
           "requested_expiry": {
             "type": [
@@ -10315,7 +10411,7 @@
       },
       "ClientDisplayResponse": {
         "type": "object",
-        "description": "The DCR client display metadata (`GET /v1/auth/client/display`) -\nthe OIDC Dynamic Client Registration display fields (RFC 7591\n§2.1: `logo_uri`/`policy_uri`/`tos_uri` are \"SHOULD be displayed to\nthe End-User\" by the OP) the hosted sign-in UI renders so the\nend-user sees the REQUESTING client's identity (the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).",
+        "description": "The DCR client display metadata (`GET /v1/auth/client/display`) -\nthe OIDC Dynamic Client Registration display fields (RFC 7591\n\u00a72.1: `logo_uri`/`policy_uri`/`tos_uri` are \"SHOULD be displayed to\nthe End-User\" by the OP) the hosted sign-in UI renders so the\nend-user sees the REQUESTING client's identity (the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).",
         "properties": {
           "client_name": {
             "type": [
@@ -10336,21 +10432,21 @@
               "string",
               "null"
             ],
-            "description": "URL of the client's logo image (RFC 7591 §2.1 `logo_uri`)."
+            "description": "URL of the client's logo image (RFC 7591 \u00a72.1 `logo_uri`)."
           },
           "policy_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "URL of the client's policy document (RFC 7591 §2.1 `policy_uri`)."
+            "description": "URL of the client's policy document (RFC 7591 \u00a72.1 `policy_uri`)."
           },
           "tos_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "URL of the client's terms-of-service document (RFC 7591 §2.1\n`tos_uri`)."
+            "description": "URL of the client's terms-of-service document (RFC 7591 \u00a72.1\n`tos_uri`)."
           }
         }
       },
@@ -11228,7 +11324,7 @@
             "description": "Locality / city."
           },
           "oidc_profile": {
-            "description": "OIDC `profile`-scope standard members (nickname, name,\npreferred_username, middle_name, profile, picture, website,\ngender, birthdate, zoneinfo, locale) - minted verbatim at\nuserinfo/ID-token time (DESIGN §9a.11). Absent members stay\nabsent; `name`/`updated_at` are derived at mint."
+            "description": "OIDC `profile`-scope standard members (nickname, name,\npreferred_username, middle_name, profile, picture, website,\ngender, birthdate, zoneinfo, locale) - minted verbatim at\nuserinfo/ID-token time (DESIGN \u00a79a.11). Absent members stay\nabsent; `name`/`updated_at` are derived at mint."
           },
           "password": {
             "type": [
@@ -11242,7 +11338,7 @@
               "string",
               "null"
             ],
-            "description": "Phone number (OIDC `phone` claim source, DESIGN §9a.4)."
+            "description": "Phone number (OIDC `phone` claim source, DESIGN \u00a79a.4)."
           },
           "postal_code": {
             "type": [
@@ -11270,7 +11366,7 @@
               "string",
               "null"
             ],
-            "description": "Street address (OIDC `address` claim source, DESIGN §9a.4)."
+            "description": "Street address (OIDC `address` claim source, DESIGN \u00a79a.4)."
           }
         }
       },
@@ -11336,7 +11432,7 @@
             "description": "Authorization servers accepting the credential scopes - this\nissuer is also its own AS (the standard authorize/token surface)."
           },
           "batch_credential_issuance": {
-            "description": "Final §12.2.4 - the batch issuance posture (`batch_size` >= 2)."
+            "description": "Final \u00a712.2.4 - the batch issuance posture (`batch_size` >= 2)."
           },
           "credential_configurations_supported": {
             "description": "One entry per credential type auth mints (SD-JWT VC profile)."
@@ -11350,10 +11446,10 @@
             "description": "The credential issuer identifier (this auth instance)."
           },
           "credential_request_encryption": {
-            "description": "§12.2.4 (HAIP) - the credential-REQUEST encryption metadata (the\nissuer's recipient key set); declared alongside the response\ndirection (the suite requires both)."
+            "description": "\u00a712.2.4 (HAIP) - the credential-REQUEST encryption metadata (the\nissuer's recipient key set); declared alongside the response\ndirection (the suite requires both)."
           },
           "credential_response_encryption": {
-            "description": "§12.2.4 (HAIP) - the credential-response encryption metadata\n(alg/enc values + encryption_required); present ONLY when the\nresolved profile enables credential encryption."
+            "description": "\u00a712.2.4 (HAIP) - the credential-response encryption metadata\n(alg/enc values + encryption_required); present ONLY when the\nresolved profile enables credential encryption."
           },
           "deferred_credential_endpoint": {
             "type": "string",
@@ -11361,7 +11457,7 @@
           },
           "nonce_endpoint": {
             "type": "string",
-            "description": "Final §12.2.4 - the issuance nonce endpoint (the proof's\n`nonce` claim echoes a c_nonce minted here; replay/reuse of an\nunknown nonce rejects the proof)."
+            "description": "Final \u00a712.2.4 - the issuance nonce endpoint (the proof's\n`nonce` claim echoes a c_nonce minted here; replay/reuse of an\nunknown nonce rejects the proof)."
           },
           "notification_endpoint": {
             "type": "string",
@@ -11424,24 +11520,24 @@
       },
       "CredentialRequest": {
         "type": "object",
-        "description": "`POST /oauth/credential` request (OID4VCI §7.2).\nRequest body for credential.",
+        "description": "`POST /oauth/credential` request (OID4VCI \u00a77.2).\nRequest body for credential.",
         "properties": {
           "credential_configuration_id": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The configuration id being requested (a key of\n`credential_configurations_supported`). Omitted in the\ncredential-identifier form (§7.2.1), where the access token is\npre-bound to the configuration via its scope."
+            "description": "The configuration id being requested (a key of\n`credential_configurations_supported`). Omitted in the\ncredential-identifier form (\u00a77.2.1), where the access token is\npre-bound to the configuration via its scope."
           },
           "credential_identifier": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The credential-identifier form (§7.2.1): the identifier issued in\nthe deferred flow's `transaction_id` (or the token-scope-bound\nrequest) - the configuration resolves from the token scope."
+            "description": "The credential-identifier form (\u00a77.2.1): the identifier issued in\nthe deferred flow's `transaction_id` (or the token-scope-bound\nrequest) - the configuration resolves from the token scope."
           },
           "credential_response_encryption": {
-            "description": "§12.2.4 (HAIP) - the wallet's credential-response encryption\nparameters (`{alg, enc, jwk|jwks}`): when present the response\nbody is a compact JWE over the wallet's key."
+            "description": "\u00a712.2.4 (HAIP) - the wallet's credential-response encryption\nparameters (`{alg, enc, jwk|jwks}`): when present the response\nbody is a compact JWE over the wallet's key."
           },
           "proof": {
             "oneOf": [
@@ -11459,7 +11555,7 @@
               "object",
               "null"
             ],
-            "description": "Final §7.2 proofs map: `{\"jwt\": [\"<proof-jwt>\"]}` - an object\nkeyed BY proof type carrying that type's JWT array (the suite's\nand wallets' wire form). Unknown keys = unsupported proof types\n(only `jwt` is implemented - rejected below).",
+            "description": "Final \u00a77.2 proofs map: `{\"jwt\": [\"<proof-jwt>\"]}` - an object\nkeyed BY proof type carrying that type's JWT array (the suite's\nand wallets' wire form). Unknown keys = unsupported proof types\n(only `jwt` is implemented - rejected below).",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -11686,7 +11782,7 @@
               "string",
               "null"
             ],
-            "description": "RFC 8628 §3.4 decision: `approve` (default when absent) or `deny`.\nDeny arms the polling grant's `access_denied` answer.\nThe action."
+            "description": "RFC 8628 \u00a73.4 decision: `approve` (default when absent) or `deny`.\nDeny arms the polling grant's `access_denied` answer.\nThe action."
           },
           "user_code": {
             "type": "string",
@@ -11703,7 +11799,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "description": "The recorded decision: `approved` or `denied` (RFC 8628 §3.4 -\nthe polling grant answers tokens or `access_denied`)."
+            "description": "The recorded decision: `approved` or `denied` (RFC 8628 \u00a73.4 -\nthe polling grant answers tokens or `access_denied`)."
           }
         }
       },
@@ -11794,7 +11890,7 @@
               "string",
               "null"
             ],
-            "description": "CIBA (OIDC CIBA §4) - the backchannel authentication endpoint.\nPresent when the caller's profile enables CIBA (DESIGN §9a.4).\nThe backchannel authentication endpoint."
+            "description": "CIBA (OIDC CIBA \u00a74) - the backchannel authentication endpoint.\nPresent when the caller's profile enables CIBA (DESIGN \u00a79a.4).\nThe backchannel authentication endpoint."
           },
           "backchannel_authentication_request_signing_alg_values_supported": {
             "type": [
@@ -11804,7 +11900,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Signing algorithms accepted for signed CIBA request objects\n(CIBA §7.1; DESIGN §9a.4). Present when CIBA is enabled.\nThe backchannel authentication request signing alg values supported."
+            "description": "Signing algorithms accepted for signed CIBA request objects\n(CIBA \u00a77.1; DESIGN \u00a79a.4). Present when CIBA is enabled.\nThe backchannel authentication request signing alg values supported."
           },
           "backchannel_logout_session_supported": {
             "type": "boolean",
@@ -11812,7 +11908,7 @@
           },
           "backchannel_logout_supported": {
             "type": "boolean",
-            "description": "OIDC Back-Channel Logout 1.0 §4 advertisement (DESIGN §9a.4).\nThe backchannel logout supported."
+            "description": "OIDC Back-Channel Logout 1.0 \u00a74 advertisement (DESIGN \u00a79a.4).\nThe backchannel logout supported."
           },
           "backchannel_token_delivery_modes_supported": {
             "type": [
@@ -11822,11 +11918,11 @@
             "items": {
               "type": "string"
             },
-            "description": "CIBA token delivery modes the AS serves (poll + ping, DESIGN\n§9a.4). Present when CIBA is enabled.\nThe backchannel token delivery modes supported."
+            "description": "CIBA token delivery modes the AS serves (poll + ping, DESIGN\n\u00a79a.4). Present when CIBA is enabled.\nThe backchannel token delivery modes supported."
           },
           "challenge_endpoint": {
             "type": "string",
-            "description": "The client-attestation challenge endpoint (§9a.30.1, A1 -\n`challenge_endpoint`, the HAIP bootstrap)."
+            "description": "The client-attestation challenge endpoint (\u00a79a.30.1, A1 -\n`challenge_endpoint`, the HAIP bootstrap)."
           },
           "check_session_iframe": {
             "type": [
@@ -11837,14 +11933,14 @@
           },
           "claims_parameter_supported": {
             "type": "boolean",
-            "description": "OIDC Core §5.5 `claims` request parameter support (eKYC-IDA\nsurface, DESIGN §9a.3).\nThe claims parameter supported."
+            "description": "OIDC Core \u00a75.5 `claims` request parameter support (eKYC-IDA\nsurface, DESIGN \u00a79a.3).\nThe claims parameter supported."
           },
           "claims_supported": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "The claim names the ID token / userinfo can carry (OIDC\nDiscovery §3 recommended list; DESIGN §9a.4).\nThe claims supported."
+            "description": "The claim names the ID token / userinfo can carry (OIDC\nDiscovery \u00a73 recommended list; DESIGN \u00a79a.4).\nThe claims supported."
           },
           "client_attestation_pop_signing_alg_values_supported": {
             "type": [
@@ -11864,7 +11960,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Attestation-based client auth (DESIGN §9a.19): the attestation\nJWT signing algorithms; present only when the profile enables\nattestation auth."
+            "description": "Attestation-based client auth (DESIGN \u00a79a.19): the attestation\nJWT signing algorithms; present only when the profile enables\nattestation auth."
           },
           "code_challenge_methods_supported": {
             "type": "array",
@@ -11890,7 +11986,7 @@
           },
           "frontchannel_logout_supported": {
             "type": "boolean",
-            "description": "OIDC Front-Channel Logout 1.0 §4 advertisement (DESIGN §9a.28):\nthe OP embeds per-client logout iframes on its logout-done\npage, carrying `iss` (+ `sid` when the client demands it).\nThe frontchannel logout supported."
+            "description": "OIDC Front-Channel Logout 1.0 \u00a74 advertisement (DESIGN \u00a79a.28):\nthe OP embeds per-client logout iframes on its logout-done\npage, carrying `iss` (+ `sid` when the client demands it).\nThe frontchannel logout supported."
           },
           "grant_management_endpoint": {
             "type": [
@@ -11922,7 +12018,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Client-auth methods the introspection endpoint accepts (RFC 7662;\nDESIGN §9a.4) - same method set as the token endpoint.\nThe introspection endpoint auth methods supported."
+            "description": "Client-auth methods the introspection endpoint accepts (RFC 7662;\nDESIGN \u00a79a.4) - same method set as the token endpoint.\nThe introspection endpoint auth methods supported."
           },
           "issuer": {
             "type": "string",
@@ -11955,7 +12051,7 @@
               "string",
               "null"
             ],
-            "description": "mTLS endpoint aliases (RFC 8705) - present when mTLS is advertised.\nRFC 7591 §4 / OIDC Discovery §4.1 - the dynamic-registration\nendpoint (anonymous for interactive clients; cert-gated for\nclient_credentials, DESIGN §4.3f). Advertised when the surface\nis served (the §9a.10 no-skip honesty rule)."
+            "description": "mTLS endpoint aliases (RFC 8705) - present when mTLS is advertised.\nRFC 7591 \u00a74 / OIDC Discovery \u00a74.1 - the dynamic-registration\nendpoint (anonymous for interactive clients; cert-gated for\nclient_credentials, DESIGN \u00a74.3f). Advertised when the surface\nis served (the \u00a79a.10 no-skip honesty rule)."
           },
           "registration_endpoint_auth_methods_supported": {
             "type": [
@@ -11965,7 +12061,7 @@
             "items": {
               "type": "string"
             },
-            "description": "RFC 7591 §4 - the registration endpoint's own auth methods\n(the endpoint is unauthenticated for interactive clients)."
+            "description": "RFC 7591 \u00a74 - the registration endpoint's own auth methods\n(the endpoint is unauthenticated for interactive clients)."
           },
           "request_object_signing_alg_values_supported": {
             "type": "array",
@@ -12005,7 +12101,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Client-auth methods the revocation endpoint accepts (RFC 7009 §2;\nDESIGN §9a.4) - same method set as the token endpoint.\nThe revocation endpoint auth methods supported."
+            "description": "Client-auth methods the revocation endpoint accepts (RFC 7009 \u00a72;\nDESIGN \u00a79a.4) - same method set as the token endpoint.\nThe revocation endpoint auth methods supported."
           },
           "scopes_supported": {
             "type": "array",
@@ -12027,7 +12123,7 @@
           },
           "tls_client_certificate_bound_access_tokens": {
             "type": "boolean",
-            "description": "RFC 8705 §2 - the AS issues certificate-bound access tokens\n(advertised when the profile's require_mtls is on)."
+            "description": "RFC 8705 \u00a72 - the AS issues certificate-bound access tokens\n(advertised when the profile's require_mtls is on)."
           },
           "token_endpoint": {
             "type": "string",
@@ -12045,7 +12141,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Signing algorithms the token endpoint accepts for\n`private_key_jwt` client assertions (required-when-advertised by\nOIDC Discovery §3; DESIGN §9a.4).\nThe token endpoint auth signing alg values supported."
+            "description": "Signing algorithms the token endpoint accepts for\n`private_key_jwt` client assertions (required-when-advertised by\nOIDC Discovery \u00a73; DESIGN \u00a79a.4).\nThe token endpoint auth signing alg values supported."
           },
           "userinfo_endpoint": {
             "type": "string",
@@ -12059,7 +12155,7 @@
             "items": {
               "type": "string"
             },
-            "description": "OIDC Core §5.3.2 - the signing algs a signed userinfo response may\nuse (advertised when the dynamic signed-userinfo form is served)."
+            "description": "OIDC Core \u00a75.3.2 - the signing algs a signed userinfo response may\nuse (advertised when the dynamic signed-userinfo form is served)."
           }
         }
       },
@@ -13175,7 +13271,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC Core §3.1.2.1 acr_values - carried into the code record for\nthe ID-token acr echo (DESIGN §9a.11)."
+            "description": "OIDC Core \u00a73.1.2.1 acr_values - carried into the code record for\nthe ID-token acr echo (DESIGN \u00a79a.11)."
           },
           "client_id": {
             "type": "string",
@@ -13277,7 +13373,7 @@
               "string",
               "null"
             ],
-            "description": "DESIGN §9a.3 - the RP's opaque state, echoed on the\npost_logout_redirect_uri redirect (OIDC RP-Initiated Logout\n§2.1).\nThe state."
+            "description": "DESIGN \u00a79a.3 - the RP's opaque state, echoed on the\npost_logout_redirect_uri redirect (OIDC RP-Initiated Logout\n\u00a72.1).\nThe state."
           }
         }
       },
@@ -13338,7 +13434,7 @@
       },
       "NotificationRequest": {
         "type": "object",
-        "description": "`POST /oauth/notifications` request (OID4VCI §11.1).\nRequest body for notification.",
+        "description": "`POST /oauth/notifications` request (OID4VCI \u00a711.1).\nRequest body for notification.",
         "required": [
           "event_id",
           "event"
@@ -13556,7 +13652,7 @@
               "string",
               "null"
             ],
-            "description": "Full name (OIDC Core §5.1 profile member; derived from the stored\nname parts / `oidc_profile.name` - DESIGN §9a.11)."
+            "description": "Full name (OIDC Core \u00a75.1 profile member; derived from the stored\nname parts / `oidc_profile.name` - DESIGN \u00a79a.11)."
           },
           "nickname": {
             "type": [
@@ -13637,7 +13733,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Last profile update time (profile family, derived from the users\nrow's `updated_at` - DESIGN §9a.11)."
+            "description": "Last profile update time (profile family, derived from the users\nrow's `updated_at` - DESIGN \u00a79a.11)."
           },
           "website": {
             "type": [
@@ -13747,7 +13843,7 @@
               "string",
               "null"
             ],
-            "description": "RFC 7523 §2.2 - the assertion type URN; REQUIRED (and exactly\n`urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) when a\n`client_assertion` rides the push (the invalid-assertions module).\nThe client assertion type."
+            "description": "RFC 7523 \u00a72.2 - the assertion type URN; REQUIRED (and exactly\n`urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) when a\n`client_assertion` rides the push (the invalid-assertions module).\nThe client assertion type."
           },
           "client_id": {
             "type": [
@@ -13810,7 +13906,7 @@
               "string",
               "null"
             ],
-            "description": "A `request_uri` FORM parameter on the push. RFC 9126 §2 defines\nthe PAR request's parameters - `request_uri` is NOT one (it is\nthe RESPONSE payload): a push carrying it is malformed and the\nendpoint MUST reject it `invalid_request` (the suite's\n\"authorization request containing request_uri form param\"\nnegative)."
+            "description": "A `request_uri` FORM parameter on the push. RFC 9126 \u00a72 defines\nthe PAR request's parameters - `request_uri` is NOT one (it is\nthe RESPONSE payload): a push carrying it is malformed and the\nendpoint MUST reject it `invalid_request` (the suite's\n\"authorization request containing request_uri form param\"\nnegative)."
           },
           "resource": {
             "type": [
@@ -13831,7 +13927,7 @@
               "string",
               "null"
             ],
-            "description": "The response type (optional at the FORM layer: a JAR push\ncarries ONLY the request object - the params ride inside it,\nRFC 9101 §4; the missing-form 422 the suite's CallPAREndpoint\nsaw is a deserializer rejection, not an OAuth error)."
+            "description": "The response type (optional at the FORM layer: a JAR push\ncarries ONLY the request object - the params ride inside it,\nRFC 9101 \u00a74; the missing-form 422 the suite's CallPAREndpoint\nsaw is a deserializer rejection, not an OAuth error)."
           },
           "scope": {
             "type": "string",
@@ -14147,6 +14243,33 @@
           }
         }
       },
+      "ProvisionClientScopesRequest": {
+        "type": "object",
+        "description": "`POST /v1/admin/provision/client_scopes` - widen a DCR client's scopes.\n\nAn installed app's OAuth client carries what its token may ASK FOR, and that\nset is fixed at Dynamic Client Registration. RFC 7592 can change it, but only\nwith the registration access token - which Auth issues once, at DCR, and which\nthe App deliberately does not retain (it stores no client credentials at all).\nSo when a listing gains a scope, there was no way to widen an existing\nclient: the role, the policy and the declaration all said yes, and the token\ncame back short.\n\nThis is the narrow, explicit alternative to persisting that token in another\nservice. The credential stays where it is minted: the caller never sees a\nclient secret or a registration token, and Auth remains the only writer of\n`oauth_clients`.\n\nScoped deliberately. Unlike the other provisioning verbs this does NOT gate on\nblanket `sentin8:auth:admin:write` alone; it requires the caller to be\nprovisioning, AND the client to already exist in the env the caller is\nprovisioning into. A DCR client id is opaque and guessable only by leak, but a\nverb that rewrites what ANY client may request is a privilege-escalation\nprimitive if it is unconstrained, so the env check is the containment.\n\nThe scope set is REPLACED, matching RFC 7592 \u00a72.2 (\"the authorization server\nMUST replace the client's metadata with the values in the request\"): a caller\nthat omits a scope is asking for it to be removed, and silently unioning would\nmake revocation impossible.\nRequest body for provisionclientscopes.",
+        "required": [
+          "env_id",
+          "client_id",
+          "scopes"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "The DCR client id whose scopes are being replaced."
+          },
+          "env_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "env identifier."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The complete scope set the client should carry."
+          }
+        }
+      },
       "ProvisionGroupMemberRequest": {
         "type": "object",
         "description": "`POST /v1/admin/provision/group_member` - add a user to a group\n(idempotent; returns the post-state membership count - 0 when the group\nis absent, which the caller treats as an error, fail-closed).\nRequest body for provisiongroupmember.",
@@ -14411,14 +14534,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2.2): the RP's demand that the Logout\nToken carry `sid`; stored + echoed like the URI (design §9a.26)."
+            "description": "OIDC Back-Channel Logout (\u00a72.2): the RP's demand that the Logout\nToken carry `sid`; stored + echoed like the URI (design \u00a79a.26)."
           },
           "backchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2): the client endpoint the OP POSTs\nthe `logout_token` JWT to on session destruction; stored +\nechoed by registration + the RFC 7592 client-config endpoint\n(design §9a.26)."
+            "description": "OIDC Back-Channel Logout (\u00a72): the client endpoint the OP POSTs\nthe `logout_token` JWT to on session destruction; stored +\nechoed by registration + the RFC 7592 client-config endpoint\n(design \u00a79a.26)."
           },
           "client_name": {
             "type": [
@@ -14454,14 +14577,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2.2): the RP's demand that the\niframe call carry `sid` (design §9a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72.2): the RP's demand that the\niframe call carry `sid` (design \u00a79a.28)."
           },
           "frontchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2, design §9a.28): the client's\nlogout-iframe URL - the OP embeds one iframe per registered\nclient on its logout-done page, carrying `iss` (+ `sid` when\ndemanded). https REQUIRED, no query components (FCL §2 -\na URI with a query string rejects `400 invalid_client_metadata`)."
+            "description": "OIDC Front-Channel Logout (\u00a72, design \u00a79a.28): the client's\nlogout-iframe URL - the OP embeds one iframe per registered\nclient on its logout-done page, carrying `iss` (+ `sid` when\ndemanded). https REQUIRED, no query components (FCL \u00a72 -\na URI with a query string rejects `400 invalid_client_metadata`)."
           },
           "grant_types": {
             "type": "array",
@@ -14482,7 +14605,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC 3rd-Party-Initiated Login (OAuth-R): the URI a third party\nuses to initiate a login at the client. Stored + echoed via\nregistration + the RFC 7592 client-config endpoint; a non-https\nvalue rejects `400 invalid_client_metadata` (design §9a.26)."
+            "description": "OIDC 3rd-Party-Initiated Login (OAuth-R): the URI a third party\nuses to initiate a login at the client. Stored + echoed via\nregistration + the RFC 7592 client-config endpoint; a non-https\nvalue rejects `400 invalid_client_metadata` (design \u00a79a.26)."
           },
           "jwks": {
             "description": "The JWKS."
@@ -14513,7 +14636,7 @@
             "items": {
               "type": "string"
             },
-            "description": "OIDC RP-Initiated Logout (§2) - the URIs the client may be\nredirected to after logout; the OP validates the\nend-session request's URI against this allow-list."
+            "description": "OIDC RP-Initiated Logout (\u00a72) - the URIs the client may be\nredirected to after logout; the OP validates the\nend-session request's URI against this allow-list."
           },
           "redirect_uris": {
             "type": "array",
@@ -14552,7 +14675,7 @@
           },
           "sender_constrain": {
             "type": "string",
-            "description": "The first-class per-client sender-constraint posture:\n`dpop` (tokens DPoP-bound), `mtls` (tokens cert-bound), `any`\n(whatever the request carries, the historical behavior).\nDrives the request-level gate in `oauth.rs` without any env\nflag - the FAPI2-SP §5.3.2.1-6 per-deployment constraint.\nThe sender constrain posture."
+            "description": "The first-class per-client sender-constraint posture:\n`dpop` (tokens DPoP-bound), `mtls` (tokens cert-bound), `any`\n(whatever the request carries, the historical behavior).\nDrives the request-level gate in `oauth.rs` without any env\nflag - the FAPI2-SP \u00a75.3.2.1-6 per-deployment constraint.\nThe sender constrain posture."
           },
           "software_id": {
             "type": [
@@ -14631,14 +14754,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2.2) - the session-required flag, echoed."
+            "description": "OIDC Back-Channel Logout (\u00a72.2) - the session-required flag, echoed."
           },
           "backchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2) - echoed per OIDCBCL-2.2."
+            "description": "OIDC Back-Channel Logout (\u00a72) - echoed per OIDCBCL-2.2."
           },
           "client_id": {
             "type": "string",
@@ -14694,14 +14817,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2.2) - the session-required flag,\nechoed (design §9a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72.2) - the session-required flag,\nechoed (design \u00a79a.28)."
           },
           "frontchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2) - echoed per FCL-2 (design §9a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72) - echoed per FCL-2 (design \u00a79a.28)."
           },
           "grant_types": {
             "type": "array",
@@ -14853,410 +14976,6 @@
             "description": "Always `upserted`."
           }
         }
-      },
-      "SduiWidget": {
-        "oneOf": [
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "children"
-            ],
-            "properties": {
-              "children": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SduiWidget"
-                },
-                "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`SduiWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the SduiWidget schema impl)."
-              },
-              "direction": {
-                "$ref": "#/components/schemas/ContainerDirection",
-                "description": "Layout direction of the children."
-              },
-              "padding": {
-                "type": "number",
-                "format": "double",
-                "description": "Outer padding."
-              },
-              "spacing": {
-                "type": "number",
-                "format": "double",
-                "description": "Gap between children."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "container"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "text"
-            ],
-            "properties": {
-              "align": {
-                "$ref": "#/components/schemas/TextAlign",
-                "description": "Text alignment."
-              },
-              "max_lines": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int32",
-                "description": "Maximum lines before ellipsis.",
-                "minimum": 0
-              },
-              "text": {
-                "type": "string",
-                "description": "The text content."
-              },
-              "text_type": {
-                "$ref": "#/components/schemas/WidgetTextType",
-                "description": "Style variant."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "text"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "columns",
-              "data_endpoint"
-            ],
-            "properties": {
-              "columns": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/WidgetDataTableColumn"
-                },
-                "description": "Column definitions."
-              },
-              "data_endpoint": {
-                "type": "string",
-                "description": "The data endpoint to fetch rows (relative to the service's `/v1/admin/` prefix).\nE.g. `\"/accounts\"` → `GET /v1/admin/accounts`."
-              },
-              "empty_message": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Message shown when there are no rows."
-              },
-              "filterable": {
-                "type": "boolean",
-                "description": "Whether column filtering is enabled."
-              },
-              "page_size": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Rows per page (0 = renderer default).",
-                "minimum": 0
-              },
-              "row_actions": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/WidgetButton"
-                },
-                "description": "Per-row action buttons. Each button's route/endpoint supports `{row.id}` substitution."
-              },
-              "row_link": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Optional row click action - navigates to this route with `{row.id}` substitution."
-              },
-              "sortable": {
-                "type": "boolean",
-                "description": "Whether column sorting is enabled."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "data_table"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "fields",
-              "submit_endpoint"
-            ],
-            "properties": {
-              "cancel_label": {
-                "type": "string",
-                "description": "Cancel button label."
-              },
-              "fields": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/WidgetFormField"
-                },
-                "description": "Form fields in render order."
-              },
-              "method": {
-                "$ref": "#/components/schemas/FormMethod",
-                "description": "HTTP method for submission."
-              },
-              "submit_endpoint": {
-                "type": "string",
-                "description": "The endpoint to POST the form data to (relative to `/v1/admin/`).\nE.g. `\"/accounts\"` → `POST /v1/admin/accounts`."
-              },
-              "submit_label": {
-                "type": "string",
-                "description": "Submit button label."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "form"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "label"
-            ],
-            "properties": {
-              "button_type": {
-                "$ref": "#/components/schemas/ButtonType",
-                "description": "Visual/emphasis style."
-              },
-              "endpoint": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Endpoint to POST to (for action buttons, relative to `/v1/admin/`).\nEndpoint to POST to (for action buttons, relative to `/v1/admin/`)."
-              },
-              "icon": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Material Icons code point (hex string)."
-              },
-              "label": {
-                "type": "string",
-                "description": "Button label."
-              },
-              "route": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Route to navigate to (for link buttons). Supports `{param}` substitution."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "button"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type"
-            ],
-            "properties": {
-              "actions": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/WidgetButton"
-                },
-                "description": "Buttons rendered in the card footer/header."
-              },
-              "children": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SduiWidget"
-                },
-                "description": "Card body widgets (`no_recursion` - see [`SduiWidget`])."
-              },
-              "subtitle": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Card subtitle."
-              },
-              "title": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Card title."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "card"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "chart_type",
-              "data_endpoint"
-            ],
-            "properties": {
-              "chart_type": {
-                "$ref": "#/components/schemas/ChartType",
-                "description": "The chart kind."
-              },
-              "data_endpoint": {
-                "type": "string",
-                "description": "Endpoint that returns the chart series data."
-              },
-              "height": {
-                "type": [
-                  "number",
-                  "null"
-                ],
-                "format": "double",
-                "description": "Height in logical pixels."
-              },
-              "title": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "Chart title."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "chart"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "widget_name"
-            ],
-            "properties": {
-              "data_endpoint": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The data endpoint the native widget calls."
-              },
-              "props": {
-                "description": "Props passed to the native widget (service-specific)."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "native"
-                ]
-              },
-              "widget_name": {
-                "type": "string",
-                "description": "The native widget name the dash recognizes.\nBuilt-in hosts: `posting_console`, `payment_simulator`, `workflow_visualizer`."
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "children"
-            ],
-            "properties": {
-              "children": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SduiWidget"
-                },
-                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
-              },
-              "spacing": {
-                "type": "number",
-                "format": "double",
-                "description": "Gap between children."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "row"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type",
-              "children"
-            ],
-            "properties": {
-              "children": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/SduiWidget"
-                },
-                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
-              },
-              "spacing": {
-                "type": "number",
-                "format": "double",
-                "description": "Gap between children."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "column"
-                ]
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": [
-              "type"
-            ],
-            "properties": {
-              "size": {
-                "type": "number",
-                "format": "double",
-                "description": "Gap size in logical pixels."
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "spacer"
-                ]
-              }
-            }
-          }
-        ]
       },
       "RevokeActorTokenRequest": {
         "type": "object",
@@ -15554,7 +15273,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "Max failures before the batch stops (RFC 7644 §3.7). 0 = unlimited.",
+            "description": "Max failures before the batch stops (RFC 7644 \u00a73.7). 0 = unlimited.",
             "minimum": 0
           },
           "schemas": {
@@ -16012,6 +15731,410 @@
           }
         }
       },
+      "SduiWidget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "children"
+            ],
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SduiWidget"
+                },
+                "description": "Child widgets.\n\n`no_recursion` keeps the derive from forwarding the reference\ncollection back into [`SduiWidget`]'s manual `ToSchema::schemas` -\nrecursion terminates at the `$ref` (see the SduiWidget schema impl)."
+              },
+              "direction": {
+                "$ref": "#/components/schemas/ContainerDirection",
+                "description": "Layout direction of the children."
+              },
+              "padding": {
+                "type": "number",
+                "format": "double",
+                "description": "Outer padding."
+              },
+              "spacing": {
+                "type": "number",
+                "format": "double",
+                "description": "Gap between children."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "container"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "align": {
+                "$ref": "#/components/schemas/TextAlign",
+                "description": "Text alignment."
+              },
+              "max_lines": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "Maximum lines before ellipsis.",
+                "minimum": 0
+              },
+              "text": {
+                "type": "string",
+                "description": "The text content."
+              },
+              "text_type": {
+                "$ref": "#/components/schemas/WidgetTextType",
+                "description": "Style variant."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "columns",
+              "data_endpoint"
+            ],
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WidgetDataTableColumn"
+                },
+                "description": "Column definitions."
+              },
+              "data_endpoint": {
+                "type": "string",
+                "description": "The data endpoint to fetch rows (relative to the service's `/v1/admin/` prefix).\nE.g. `\"/accounts\"` \u2192 `GET /v1/admin/accounts`."
+              },
+              "empty_message": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Message shown when there are no rows."
+              },
+              "filterable": {
+                "type": "boolean",
+                "description": "Whether column filtering is enabled."
+              },
+              "page_size": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Rows per page (0 = renderer default).",
+                "minimum": 0
+              },
+              "row_actions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WidgetButton"
+                },
+                "description": "Per-row action buttons. Each button's route/endpoint supports `{row.id}` substitution."
+              },
+              "row_link": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Optional row click action - navigates to this route with `{row.id}` substitution."
+              },
+              "sortable": {
+                "type": "boolean",
+                "description": "Whether column sorting is enabled."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "data_table"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "fields",
+              "submit_endpoint"
+            ],
+            "properties": {
+              "cancel_label": {
+                "type": "string",
+                "description": "Cancel button label."
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WidgetFormField"
+                },
+                "description": "Form fields in render order."
+              },
+              "method": {
+                "$ref": "#/components/schemas/FormMethod",
+                "description": "HTTP method for submission."
+              },
+              "submit_endpoint": {
+                "type": "string",
+                "description": "The endpoint to POST the form data to (relative to `/v1/admin/`).\nE.g. `\"/accounts\"` \u2192 `POST /v1/admin/accounts`."
+              },
+              "submit_label": {
+                "type": "string",
+                "description": "Submit button label."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "form"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "label"
+            ],
+            "properties": {
+              "button_type": {
+                "$ref": "#/components/schemas/ButtonType",
+                "description": "Visual/emphasis style."
+              },
+              "endpoint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Endpoint to POST to (for action buttons, relative to `/v1/admin/`).\nEndpoint to POST to (for action buttons, relative to `/v1/admin/`)."
+              },
+              "icon": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Material Icons code point (hex string)."
+              },
+              "label": {
+                "type": "string",
+                "description": "Button label."
+              },
+              "route": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Route to navigate to (for link buttons). Supports `{param}` substitution."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "button"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "actions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WidgetButton"
+                },
+                "description": "Buttons rendered in the card footer/header."
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SduiWidget"
+                },
+                "description": "Card body widgets (`no_recursion` - see [`SduiWidget`])."
+              },
+              "subtitle": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Card subtitle."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Card title."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "card"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "chart_type",
+              "data_endpoint"
+            ],
+            "properties": {
+              "chart_type": {
+                "$ref": "#/components/schemas/ChartType",
+                "description": "The chart kind."
+              },
+              "data_endpoint": {
+                "type": "string",
+                "description": "Endpoint that returns the chart series data."
+              },
+              "height": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "Height in logical pixels."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Chart title."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "chart"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "widget_name"
+            ],
+            "properties": {
+              "data_endpoint": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The data endpoint the native widget calls."
+              },
+              "props": {
+                "description": "Props passed to the native widget (service-specific)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "native"
+                ]
+              },
+              "widget_name": {
+                "type": "string",
+                "description": "The native widget name the dash recognizes.\nBuilt-in hosts: `posting_console`, `payment_simulator`, `workflow_visualizer`."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "children"
+            ],
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SduiWidget"
+                },
+                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
+              },
+              "spacing": {
+                "type": "number",
+                "format": "double",
+                "description": "Gap between children."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "row"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "children"
+            ],
+            "properties": {
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SduiWidget"
+                },
+                "description": "Child widgets (`no_recursion` - see [`SduiWidget`])."
+              },
+              "spacing": {
+                "type": "number",
+                "format": "double",
+                "description": "Gap between children."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "column"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "size": {
+                "type": "number",
+                "format": "double",
+                "description": "Gap size in logical pixels."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spacer"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "SecurityDetailRequest": {
         "type": "object",
         "description": "The detail-flags write (form body of the detail page).\nRequest body for securitydetail.",
@@ -16181,7 +16304,7 @@
           },
           "signing_alg": {
             "type": "string",
-            "description": "Per-tenant JWT signing family (`MLDSA65` | `RS256`) - DESIGN §9a.9."
+            "description": "Per-tenant JWT signing family (`MLDSA65` | `RS256`) - DESIGN \u00a79a.9."
           }
         }
       },
@@ -16229,7 +16352,7 @@
           },
           "env_row_exists": {
             "type": "boolean",
-            "description": "True when the env row exists (false → platform default inherited).\nThe env row exists."
+            "description": "True when the env row exists (false \u2192 platform default inherited).\nThe env row exists."
           },
           "extensions": {
             "type": "array",
@@ -16765,10 +16888,10 @@
             "description": "The access token."
           },
           "authorization_details": {
-            "description": "§9a.30.3 (A3, RFC 9396 §7): the authorize request's validated\n`authorization_details`, echoed verbatim from the code record\n- omitted when the request carried none (the plain OIDC\nfamilies see no change)."
+            "description": "\u00a79a.30.3 (A3, RFC 9396 \u00a77): the authorize request's validated\n`authorization_details`, echoed verbatim from the code record\n- omitted when the request carried none (the plain OIDC\nfamilies see no change)."
           },
           "credential_identifiers": {
-            "description": "§9a.30.3 (A3, OID4VCI-1FINAL-6.2): the per-credential\nidentifiers derived from the details - one entry per\n`openid_credential` detail, STABLE across token responses (both\nderive from the same code record)."
+            "description": "\u00a79a.30.3 (A3, OID4VCI-1FINAL-6.2): the per-credential\nidentifiers derived from the details - one entry per\n`openid_credential` detail, STABLE across token responses (both\nderive from the same code record)."
           },
           "expires_in": {
             "type": "integer",
@@ -16914,14 +17037,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2.2) - the session-required flag\n(update form - COALESCE onto the existing value per RFC 7592)."
+            "description": "OIDC Back-Channel Logout (\u00a72.2) - the session-required flag\n(update form - COALESCE onto the existing value per RFC 7592)."
           },
           "backchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Back-Channel Logout (§2) (update form - COALESCE onto the\nexisting value per RFC 7592)."
+            "description": "OIDC Back-Channel Logout (\u00a72) (update form - COALESCE onto the\nexisting value per RFC 7592)."
           },
           "client_name": {
             "type": [
@@ -16959,14 +17082,14 @@
               "boolean",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2.2) - the session-required flag\n(update form - COALESCE; design §9a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72.2) - the session-required flag\n(update form - COALESCE; design \u00a79a.28)."
           },
           "frontchannel_logout_uri": {
             "type": [
               "string",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (§2) (update form - COALESCE onto the\nexisting value per RFC 7592; design §9a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72) (update form - COALESCE onto the\nexisting value per RFC 7592; design \u00a79a.28)."
           },
           "grant_types": {
             "type": [
@@ -17108,7 +17231,7 @@
               "boolean",
               "null"
             ],
-            "description": "Attestation-based client auth (DESIGN §9a.19): enable the\n`OAuth-Client-Attestation` + PoP header family."
+            "description": "Attestation-based client auth (DESIGN \u00a79a.19): enable the\n`OAuth-Client-Attestation` + PoP header family."
           },
           "client_attestation_issuer": {
             "type": [
@@ -17144,7 +17267,7 @@
               "string",
               "null"
             ],
-            "description": "The mdoc DS certificate's CRL (§9a.19x): the env's ISSUANCE CA's\nv2 CRL (standard base64 DER, minted by the seed - the CA key\nholder); served at `GET /oauth/credentials/issuance-crl`."
+            "description": "The mdoc DS certificate's CRL (\u00a79a.19x): the env's ISSUANCE CA's\nv2 CRL (standard base64 DER, minted by the seed - the CA key\nholder); served at `GET /oauth/credentials/issuance-crl`."
           },
           "issuance_leaf_pem": {
             "type": [
@@ -17237,7 +17360,7 @@
               "boolean",
               "null"
             ],
-            "description": "PKCE mandate (OC-38): FAPI1 rides PAR only (Part 2 §5.2.2-18),\nFAPI2 mandates it - the REAL column, no longer require_par's mirror.\nThe require pkce."
+            "description": "PKCE mandate (OC-38): FAPI1 rides PAR only (Part 2 \u00a75.2.2-18),\nFAPI2 mandates it - the REAL column, no longer require_par's mirror.\nThe require pkce."
           },
           "scope": {
             "type": "string",
@@ -17248,7 +17371,7 @@
               "string",
               "null"
             ],
-            "description": "Per-tenant JWT signing family (`MLDSA65` | `RS256`) - DESIGN §9a.9."
+            "description": "Per-tenant JWT signing family (`MLDSA65` | `RS256`) - DESIGN \u00a79a.9."
           }
         }
       },
@@ -17299,14 +17422,14 @@
             "description": "The MFA enabled."
           },
           "oidc_profile": {
-            "description": "OIDC `profile`-scope standard members (DESIGN §9a.11) - merged\ninto the user's `oidc_profile` JSONB (SHALLOW merge: the request's\nnon-empty members win)."
+            "description": "OIDC `profile`-scope standard members (DESIGN \u00a79a.11) - merged\ninto the user's `oidc_profile` JSONB (SHALLOW merge: the request's\nnon-empty members win)."
           },
           "phone": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Phone number (OIDC `phone` claim source, DESIGN §9a.4)."
+            "description": "Phone number (OIDC `phone` claim source, DESIGN \u00a79a.4)."
           },
           "postal_code": {
             "type": [
@@ -17334,7 +17457,7 @@
               "string",
               "null"
             ],
-            "description": "Street address (OIDC `address` claim source, DESIGN §9a.4)."
+            "description": "Street address (OIDC `address` claim source, DESIGN \u00a79a.4)."
           }
         }
       },
@@ -17442,14 +17565,14 @@
             "description": "The MFA enabled."
           },
           "oidc_profile": {
-            "description": "OIDC profile-family members (DESIGN §9a.11)."
+            "description": "OIDC profile-family members (DESIGN \u00a79a.11)."
           },
           "phone": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Phone number (OIDC `phone` claim source, DESIGN §9a.4)."
+            "description": "Phone number (OIDC `phone` claim source, DESIGN \u00a79a.4)."
           },
           "postal_code": {
             "type": [
@@ -17474,7 +17597,7 @@
               "string",
               "null"
             ],
-            "description": "Street address (OIDC `address` claim source, DESIGN §9a.4)."
+            "description": "Street address (OIDC `address` claim source, DESIGN \u00a79a.4)."
           },
           "updated_at": {
             "type": "string",
@@ -17656,7 +17779,7 @@
               "string",
               "null"
             ],
-            "description": "The DCQL credential-format pin (DESIGN §9a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves."
+            "description": "The DCQL credential-format pin (DESIGN \u00a79a.27): `iso_mdl` mints\nan mso_mdoc-only DCQL (the OIDF verifier iso_mdl cells), `sd_jwt_vc`\na dc+sd-jwt-only DCQL; absent keeps the mixed 3-entry query the\nwallet-app sign-in flow serves."
           },
           "nonce": {
             "type": [
@@ -17766,7 +17889,7 @@
       },
       "WebFingerQuery": {
         "type": "object",
-        "description": "WebFinger query parameters (RFC 7033 §4.1).\nThe webfingerquery type.",
+        "description": "WebFinger query parameters (RFC 7033 \u00a74.1).\nThe webfingerquery type.",
         "required": [
           "resource"
         ],
@@ -17786,7 +17909,7 @@
       },
       "WebFingerResponse": {
         "type": "object",
-        "description": "RFC 7033 §4.4 JSON Resource Descriptor (JRD).\nThe webfingerresponse type.",
+        "description": "RFC 7033 \u00a74.4 JSON Resource Descriptor (JRD).\nThe webfingerresponse type.",
         "required": [
           "subject",
           "links"
@@ -17801,7 +17924,7 @@
           },
           "subject": {
             "type": "string",
-            "description": "The subject echoed back (`acct:…` form).\nThe subject."
+            "description": "The subject echoed back (`acct:\u2026` form).\nThe subject."
           }
         }
       },
@@ -17978,7 +18101,7 @@
           },
           "data_endpoint": {
             "type": "string",
-            "description": "The data endpoint to fetch rows (relative to the service's `/v1/admin/` prefix).\nE.g. `\"/accounts\"` → `GET /v1/admin/accounts`."
+            "description": "The data endpoint to fetch rows (relative to the service's `/v1/admin/` prefix).\nE.g. `\"/accounts\"` \u2192 `GET /v1/admin/accounts`."
           },
           "empty_message": {
             "type": [
@@ -18079,7 +18202,7 @@
           },
           "submit_endpoint": {
             "type": "string",
-            "description": "The endpoint to POST the form data to (relative to `/v1/admin/`).\nE.g. `\"/accounts\"` → `POST /v1/admin/accounts`."
+            "description": "The endpoint to POST the form data to (relative to `/v1/admin/`).\nE.g. `\"/accounts\"` \u2192 `POST /v1/admin/accounts`."
           },
           "submit_label": {
             "type": "string",

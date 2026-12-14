@@ -126,6 +126,7 @@ pub fn build_router(state: AppState) -> Router {
     let app = Router::new()
         // Frontend API
         .route("/v1/branding", get(handlers::branding))
+        .route("/v1/branding/font", get(handlers::branding_font))
         .route("/v1/session", get(handlers::get_session))
         .route("/v1/sign-in", post(handlers::sign_in))
         .route("/v1/sign-in/identify", post(crate::identify::identify))

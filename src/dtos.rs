@@ -38,6 +38,11 @@ pub struct BrandingResponse {
     /// Type family override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    /// The tenant's brand typeface file. The hosted UI never fetches this
+    /// from the tenant's origin (CSP is `font-src 'self'`); it loads from
+    /// `/v1/branding/font`, which re-serves these bytes same-origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_url: Option<String>,
     /// Custom CSS injected into the hosted UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_css: Option<String>,

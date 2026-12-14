@@ -949,44 +949,24 @@ pub async fn branding(
     headers: HeaderMap,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Json<crate::dtos::BrandingResponse> {
-    //resolve tenant from TLS headers (fallback to hostname).
-    let (org_id, env_id) = resolve_tenant_from_headers(&state.pool, &headers).await;
+    let (b, _) = resolve_merged_branding(&state, &headers, &q).await;
+    Json(b)
+}
 
-    // The authorize request's client_id selects the app scope. Only a client
-    // registered in THIS tenant is honored - an unknown/foreign id degrades to
-    // the env-merged result (a query param never widens a tenant read).
-    let client_id = q
-        .get("client_id")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let app_id = match client_id {
-        Some(cid) => {
-            // Validated in the same tenant context as the branding read.
-            let exists: Option<String> = {
-                let mut tx = match state.pool.begin().await {
-                    Ok(t) => t,
-                    Err(_) => return Json(empty_branding_response()),
-                };
-                let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
-                    .bind(env_id)
-                    .execute(&mut *tx)
-                    .await;
-                let r = sqlx::query_scalar::<_, String>(
-                    "SELECT client_id FROM oauth_clients WHERE client_id = $1 AND env_id = $2",
-                )
-                .bind(&cid)
-                .bind(env_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .ok()
-                .flatten();
-                let _ = tx.commit().await;
-                r
-            };
-            exists
-        }
-        None => None,
-    };
+/// Resolve the request's tenant and its merged org -> env -> app branding.
+///
+/// Shared by `GET /v1/branding` and `GET /v1/branding/font` so the two
+/// answers can never disagree about which tenant (and app scope) they
+/// describe. Returns the branding and the resolved env id, which the font
+/// route needs to log the tenant it served.
+async fn resolve_merged_branding(
+    state: &AppState,
+    headers: &HeaderMap,
+    q: &std::collections::HashMap<String, String>,
+) -> (crate::dtos::BrandingResponse, Uuid) {
+    //resolve tenant from TLS headers (fallback to hostname).
+    let (org_id, env_id) = resolve_tenant_from_headers(&state.pool, headers).await;
+    let app_id = resolve_app_scope(state, env_id, q).await;
 
     // Query merged org+env(+app) branding (env overrides org, app overrides
     // env, per-field, non-empty wins - sentin8-sys DESIGN §3.1). Falls back to
@@ -995,21 +975,57 @@ pub async fn branding(
     let b = fetch_merged_branding(&state.pool, org_id, env_id, app_id.as_deref())
         .await
         .unwrap_or_default();
-    Json(crate::dtos::BrandingResponse {
-        organization_name: fetch_org_display_name(&state.pool, org_id, env_id).await,
-        logo_url: b.logo_url,
-        logo_icon_url: b.logo_icon_url,
-        logo_url_light: b.logo_url_light,
-        logo_icon_url_light: b.logo_icon_url_light,
-        primary_color: b.primary_color,
-        accent_color: b.accent_color,
-        theme_mode: Some(b.theme_mode.unwrap_or_else(|| "dark".to_string())),
-        font_family: b.font_family,
-        custom_css: b.custom_css,
-        sign_in_text: b.sign_in_text,
-        privacy_url: b.privacy_url,
-        terms_url: b.terms_url,
-    })
+    (
+        crate::dtos::BrandingResponse {
+            organization_name: fetch_org_display_name(&state.pool, org_id, env_id).await,
+            logo_url: b.logo_url,
+            logo_icon_url: b.logo_icon_url,
+            logo_url_light: b.logo_url_light,
+            logo_icon_url_light: b.logo_icon_url_light,
+            primary_color: b.primary_color,
+            accent_color: b.accent_color,
+            theme_mode: Some(b.theme_mode.unwrap_or_else(|| "dark".to_string())),
+            font_family: b.font_family,
+            font_url: b.font_url,
+            custom_css: b.custom_css,
+            sign_in_text: b.sign_in_text,
+            privacy_url: b.privacy_url,
+            terms_url: b.terms_url,
+        },
+        env_id,
+    )
+}
+
+/// The authorize request's `client_id`, validated against THIS tenant.
+///
+/// Only a client registered in the resolved env is honored - an unknown or
+/// foreign id degrades to the env-merged result, so a query param can never
+/// widen a tenant read.
+async fn resolve_app_scope(
+    state: &AppState,
+    env_id: Uuid,
+    q: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let cid = q
+        .get("client_id")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
+    let mut tx = state.pool.begin().await.ok()?;
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut *tx)
+        .await;
+    let found = sqlx::query_scalar::<_, String>(
+        "SELECT client_id FROM oauth_clients WHERE client_id = $1 AND env_id = $2",
+    )
+    .bind(&cid)
+    .bind(env_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .ok()
+    .flatten();
+    let _ = tx.commit().await;
+    found
 }
 
 /// Read the org display name for the sign-in heading and document title.
@@ -1037,24 +1053,142 @@ async fn fetch_org_display_name(pool: &PgPool, org_id: Uuid, env_id: Uuid) -> Op
     name
 }
 
-/// The all-empty branding answer used when the tenant context cannot be
-/// resolved (the UI renders platform defaults).
-fn empty_branding_response() -> crate::dtos::BrandingResponse {
-    crate::dtos::BrandingResponse {
-        organization_name: None,
-        logo_url: None,
-        logo_icon_url: None,
-        logo_url_light: None,
-        logo_icon_url_light: None,
-        primary_color: None,
-        accent_color: None,
-        theme_mode: Some("dark".to_string()),
-        font_family: None,
-        custom_css: None,
-        sign_in_text: None,
-        privacy_url: None,
-        terms_url: None,
+/// `GET /v1/branding/font?client_id=...` - the tenant's brand typeface,
+/// re-served from THIS origin.
+///
+/// The hosted UI must render the tenant's face, but the platform CSP is
+/// `font-src 'self'`, so the browser will not load it from the tenant's own
+/// host. Auth fetches the merged `font_url` server-side and streams the bytes
+/// back same-origin, which keeps the CSP untouched and means the browser never
+/// talks to a third origin.
+///
+/// Guard rails: only `https` targets, a bounded timeout, a size cap, and a
+/// font content-type allowlist. Anything else answers 404 - the UI then keeps
+/// its compiled face, which is the same graceful degradation as an absent font.
+#[utoipa::path(
+    get,
+    path = "/v1/branding/font",
+    params(
+        ("client_id" = Option<String>, Query, description = "The authorize request's client_id (selects the app scope)"),
+    ),
+    responses(
+        (status = 200, description = "The tenant brand typeface bytes", body = Vec<u8>,
+            content_type = "font/ttf"),
+        (status = 404, description = "No tenant font configured, or the target is not servable"),
+    ),
+    security(),
+    tag = "auth",
+)]
+pub async fn branding_font(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> axum::response::Response {
+    // The largest face the UI will accept. A woff2 subset of a text face is
+    // far under this; a runaway URL is refused rather than streamed.
+    const MAX_FONT_BYTES: u64 = 8 * 1024 * 1024;
+
+    fn not_found() -> axum::response::Response {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+        (axum::http::StatusCode::NOT_FOUND, h, Vec::<u8>::new()).into_response()
     }
+
+    let (branding, env_id) = resolve_merged_branding(&state, &headers, &q).await;
+    let Some(url) = branding.font_url.as_deref().map(str::trim).filter(|u| !u.is_empty())
+    else {
+        return not_found();
+    };
+
+    // Only https: a tenant row is data, and plain http would let a mis-set
+    // value downgrade the transport the face arrives over.
+    if !url.starts_with("https://") {
+        tracing::warn!(%env_id, "branding font: refusing a non-https font_url");
+        return not_found();
+    }
+
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return not_found(),
+    };
+
+    let resp = match client.get(url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            tracing::warn!(%env_id, status = %r.status(), "branding font: upstream refused");
+            return not_found();
+        }
+        Err(e) => {
+            tracing::warn!(%env_id, error = %e, "branding font: upstream fetch failed");
+            return not_found();
+        }
+    };
+
+    // A declared length over the cap is refused before reading the body.
+    if resp.content_length().is_some_and(|n| n > MAX_FONT_BYTES) {
+        tracing::warn!(%env_id, "branding font: upstream body exceeds the cap");
+        return not_found();
+    }
+
+    let content_type = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let allowed = matches!(
+        content_type.as_str(),
+        "font/ttf"
+            | "font/otf"
+            | "font/woff"
+            | "font/woff2"
+            | "font/collection"
+            | "application/font-woff"
+            | "application/font-woff2"
+            | "application/x-font-ttf"
+            | "application/x-font-otf"
+            | "application/octet-stream"
+    );
+    if !allowed {
+        tracing::warn!(%env_id, %content_type, "branding font: refusing a non-font content type");
+        return not_found();
+    }
+
+    let body = match resp.bytes().await {
+        Ok(b) if (b.len() as u64) <= MAX_FONT_BYTES => b,
+        Ok(_) => {
+            tracing::warn!(%env_id, "branding font: body exceeds the cap");
+            return not_found();
+        }
+        Err(e) => {
+            tracing::warn!(%env_id, error = %e, "branding font: body read failed");
+            return not_found();
+        }
+    };
+
+    let stream_type = if content_type == "application/octet-stream" {
+        "font/ttf"
+    } else {
+        content_type.as_str()
+    };
+    let mut resp_headers = axum::http::HeaderMap::new();
+    if let Ok(v) = axum::http::HeaderValue::from_str(stream_type) {
+        resp_headers.insert(axum::http::header::CONTENT_TYPE, v);
+    }
+    // The face is versioned by the branding row, not the URL. A short private
+    // cache keeps a page navigation from re-fetching while letting a branding
+    // edit land on the next load.
+    resp_headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, max-age=300"),
+    );
+    (axum::http::StatusCode::OK, resp_headers, body.to_vec()).into_response()
 }
 
 /// `GET /v1/auth/client/display?client_id=...` - the DCR client display
@@ -1139,6 +1273,7 @@ struct MergedBranding {
     primary_color: Option<String>,
     accent_color: Option<String>,
     font_family: Option<String>,
+    font_url: Option<String>,
     theme_mode: Option<String>,
     custom_css: Option<String>,
     sign_in_text: Option<String>,
@@ -1151,7 +1286,7 @@ struct MergedBranding {
 /// public`) does not carry `sys` - the declared cross-schema grant is what
 /// authorizes the read.
 const BRANDING_COLS: &str =
-    "logo_url, logo_icon_url, logo_url_light, logo_icon_url_light, primary_color, accent_color, font_family, theme_mode, custom_css, sign_in_text, privacy_url, terms_url";
+    "logo_url, logo_icon_url, logo_url_light, logo_icon_url_light, primary_color, accent_color, font_family, font_url, theme_mode, custom_css, sign_in_text, privacy_url, terms_url";
 
 /// Fetch merged org -> env -> app branding from `sys.branding`.
 ///
@@ -1221,6 +1356,7 @@ async fn fetch_merged_branding(
         primary_color: pick("primary_color"),
         accent_color: pick("accent_color"),
         font_family: pick("font_family"),
+        font_url: pick("font_url"),
         theme_mode: pick("theme_mode"),
         custom_css: pick("custom_css"),
         sign_in_text: pick("sign_in_text"),

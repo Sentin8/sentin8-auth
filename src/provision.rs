@@ -150,6 +150,18 @@ pub struct ProvisionClientScopesRequest {
     pub scopes: Vec<String>,
 }
 
+#[utoipa::path(
+    post,
+    operation_id = "provision.client_scopes",
+    path = "/v1/admin/provision/client_scopes",
+    request_body = ProvisionClientScopesRequest,
+    responses(
+        (status = 200, description = "The scopes now stored for the client"),
+        (status = 403, description = "Missing provisioning scope, or the client is not in the caller's env"),
+    ),
+    security(("sentin8:auth:admin:write" = [])),
+    tag = "auth",
+)]
 /// `POST /v1/admin/provision/client_scopes` - replace a DCR client's scopes.
 ///
 /// @param state - Auth state.
