@@ -1445,7 +1445,7 @@ pub async fn consent_accounts(
     // Multiple domains can register providers for the same feature/data_type.
     // Vertical-AGNOSTIC filter (the platform never names a vertical): the
     // `feature` column is the REGISTERING vertical's own vocabulary
-    // (openfin8-ca, hotel8-pms, ...) - auth must not key on any specific
+    // (example-ca, example-pms, ...) - auth must not key on any specific
     // value; `data_type = 'accounts'` alone identifies the capability the
     // consent page renders, and the registry row maps to the owning
     // vertical (the design's "proxied to owning vertical" contract).
@@ -1488,7 +1488,7 @@ pub async fn consent_accounts(
         let resp_key: String = row.get("response_key");
 
         // Build the service URL from the platform domain key (e.g.
-        // "bank8:ledger" → "https://bank8-ledger.ops.sys.local.sentin8.dev").
+        // "example:ledger" → "https://example-ledger.ops.sys.local.sentin8.dev").
         let base_url = format!("https://{}", cfg.platform_domain(&platform_domain_key));
 
         // Mint a short-lived JWT (60s) with the registered scope, signed in

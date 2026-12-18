@@ -730,7 +730,7 @@ CREATE TABLE IF NOT EXISTS auth.m2m_scope_grants (
     -- colon segment disagrees (event ownership gate).
     vertical        TEXT NOT NULL DEFAULT 'sentin8',
     -- (§VDC.5): the service_type the workload performs work FOR
-    -- (workload names are inconsistent - `bank8-ledger-bus` vs
+    -- (workload names are inconsistent - `example-ledger-bus` vs
     -- `ledger-audit` - so the registry must stamp the explicit mapping).
     -- Sys's tenant-snapshot API resolves the caller's service through this
     -- column for scoped discovery (answers only for envs where the
@@ -812,7 +812,7 @@ CREATE POLICY auth_roles_delete_policy ON auth.roles
 CREATE TABLE IF NOT EXISTS auth.user_roles (
     role_id         UUID NOT NULL REFERENCES auth.roles(id) ON DELETE CASCADE,
     user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-    -- SEC-2.4.7 - junctions carry env_id (bank8 convention): direct
+    -- SEC-2.4.7 - junctions carry env_id (example convention): direct
     -- env-scoped RLS instead of parent-row EXISTS chains.
     env_id          UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -942,7 +942,7 @@ CREATE POLICY auth_groups_delete_policy ON auth.groups
 CREATE TABLE IF NOT EXISTS auth.group_members (
     group_id        UUID NOT NULL REFERENCES auth.groups(id) ON DELETE CASCADE,
     user_id         UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-    -- SEC-2.4.7 - junctions carry env_id (bank8 convention).
+    -- SEC-2.4.7 - junctions carry env_id (example convention).
     env_id          UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (group_id, user_id)
@@ -1008,7 +1008,7 @@ CREATE POLICY auth_group_members_delete ON auth.group_members
 CREATE TABLE IF NOT EXISTS auth.group_roles (
     group_id        UUID NOT NULL REFERENCES auth.groups(id) ON DELETE CASCADE,
     role_id         UUID NOT NULL REFERENCES auth.roles(id) ON DELETE CASCADE,
-    -- SEC-2.4.7 - junctions carry env_id (bank8 convention).
+    -- SEC-2.4.7 - junctions carry env_id (example convention).
     env_id          UUID NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (group_id, role_id)
@@ -2363,16 +2363,16 @@ ON CONFLICT (env_id, email) DO UPDATE SET
 -- Hierarchy (uniform RBAC naming, architecture-principles §6.0b - every
 -- name starts with its vertical; the platform vertical uses `sentin8:`):
 --   sentin8:sys:admin ─┬── sentin8:sys:admin, sentin8:dash:admin, sentin8:auth:admin, sentin8:app:admin
---                      ├── bank8:ledger:admin, bank8:payments:admin, bank8:fdx:admin
+--                      ├── example:ledger:admin, example:payments:admin, example:fdx:admin
 --                      ├── sentin8:db:admin, sentin8:storage:admin, sentin8:bus:admin
 --                      └── sentin8:stat:admin, sentin8:flow:admin, sentin8:func:admin, sentin8:cron:admin
 --
 --   sentin8:org:admin ─├── sentin8:sys:org:admin, sentin8:dash:org:admin, sentin8:auth:admin
---                      ├── bank8:ledger:admin, bank8:payments:admin, bank8:fdx:admin
+--                      ├── example:ledger:admin, example:payments:admin, example:fdx:admin
 --                      └── sentin8:db:admin, sentin8:storage:admin, sentin8:bus:admin
 --
 --   sentin8:env:admin ─├── sentin8:sys:env:admin, sentin8:auth:admin, sentin8:app:admin
---                      ├── bank8:ledger:admin, bank8:payments:admin, bank8:fdx:admin
+--                      ├── example:ledger:admin, example:payments:admin, example:fdx:admin
 --                      └── sentin8:db:admin, sentin8:storage:admin, sentin8:bus:admin
 -- ════════════════════════════════════════════════════════════════════════
 
@@ -2420,8 +2420,8 @@ VALUES (
     'sentin8:app:admin', ARRAY['sentin8:app:store:admin', 'sentin8:app:store:read', 'sentin8:app:instances:write', 'sentin8:app:instances:read', 'sentin8:app:instances:admin']
 ) ON CONFLICT (env_id, name) DO UPDATE SET permissions = EXCLUDED.permissions;
 
--- NOTE: Vertical service-admin roles (e.g. bank8:ledger:admin, bank8:payments:admin,
--- bank8:fdx:admin, hotel8:pms:admin) are NOT seeded here. They are runtime-registered
+-- NOTE: Vertical service-admin roles (e.g. example:ledger:admin, example:payments:admin,
+-- example:fdx:admin, example:pms:admin) are NOT seeded here. They are runtime-registered
 -- via each vertical's vertical-registry.json `admin_scopes` section during `sentin8-cli vertical enroll`.
 -- The platform seed only defines platform service roles (auth, app, db, storage, bus, stat, flow, func, cron).
 -- See AGENTS.md § "No vertical references in sentin8 services".
@@ -2518,7 +2518,7 @@ WHERE p.name = 'sentin8:sys:admin'
 ON CONFLICT DO NOTHING;
 
 -- NOTE: sys:admin nesting is dynamic - vertical service-admin roles
--- (e.g. bank8:ledger:admin, hotel8:pms:admin) are added to the nesting at
+-- (e.g. example:ledger:admin, example:pms:admin) are added to the nesting at
 -- runtime by `sentin8-cli vertical enroll` which inserts into
 -- auth.role_nesting for each module's admin_scopes. The platform
 -- seed only nests platform service-admin roles.
@@ -2724,7 +2724,7 @@ VALUES (
     'sentin8:auth:admin:read', 'sentin8:auth:admin:write',
     -- Sentin8:App granular
     'sentin8:app:store:admin', 'sentin8:app:store:read', 'sentin8:app:instances:write', 'sentin8:app:instances:read', 'sentin8:app:instances:admin',
-    -- NOTE: Vertical service scopes (e.g. bank8:ledger:*, hotel8:pms:*) are
+    -- NOTE: Vertical service scopes (e.g. example:ledger:*, example:pms:*) are
     -- NOT hardcoded here. They are runtime-registered via each vertical's
     -- vertical-registry.json `admin_scopes` during `sentin8-cli vertical enroll`.
     -- The dash OAuth client requests only platform scopes at seed time.

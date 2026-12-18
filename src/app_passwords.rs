@@ -65,8 +65,8 @@ async fn require_self(
 pub struct CreateAppPasswordRequest {
     /// The label.
     pub label: String,
-    /// Space-separated scope whitelist (e.g. "email8:mail:read
-    /// email8:mail:write email8:submission:send").
+    /// Space-separated scope whitelist (e.g. "example:mail:read
+    /// example:mail:write example:submission:send").
     #[serde(default)]
     /// The allowed scopes.
     pub allowed_scopes: Vec<String>,
@@ -279,7 +279,7 @@ pub async fn try_app_password_sign_in(
             Some(email),
             chrono::Duration::seconds(config.access_token_ttl_secs as i64),
         );
-        // Distinguish the credential type downstream (email8 SASL
+        // Distinguish the credential type downstream (example SASL
         // bridge, admin views).
         claims.token_tp = "app_password".into();
         let access_token = keys

@@ -1122,7 +1122,7 @@ browser loop - three hard rules keep the evidence real:
   OIDF upload-placeholder shows a REAL surface. When the driven page
   carries none (the pure-API dc_api drives stay on `about:blank`),
   the harness renders one before the capture: the wallet's error
-  screen (`renderWalletErrorScreen` - the Wallet8 shell carrying the
+  screen (`renderWalletErrorScreen` - the Example shell carrying the
   exact rejection caption; the ISO suite's "upload a screenshot of
   the wallet's error screen" placeholder reads the visible message)
   or the module's error-page shell. The 1x1 placeholder PNG is
@@ -3560,7 +3560,7 @@ The ISO/IEC 18013-5/-7 closure of the last format exclusion: the
 platform issues `mso_mdoc` credentials under OID4VCI and accepts
 `iso_mdl` presentations under OID4VP. The wire engine is the
 platform-shared `sentin8::mdoc` crate (sdk DESIGN.md §8b) - auth holds
-the ROLES, never a second engine (the wallet8 vertical and every
+the ROLES, never a second engine (the example vertical and every
 vertical wallet import the same crate through the facade).
 
 **The mdoc issuance surface.** The issuer metadata carries the
@@ -3610,12 +3610,12 @@ B.2.6.2 form (`["OpenID4VPDCAPIHandover", SHA-256([origin, nonce,
 jwkThumbprint|null])]` - `origin`, not client_id) and the KB JWT's
 `aud` is `origin:<origin>`. The wallet-role certification cells (the
 `oid4vp-1final-wallet-haip-test-plan` dc_api/dc_api.jwt variants) are
-what the wallet8 vertical's reference wallet certifies against.
+what the example vertical's reference wallet certifies against.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant W as Wallet (wallet8 SDK)
+    participant W as Wallet (example SDK)
     participant A as auth issuer
     participant V as auth verifier
     W->>A: OID4VCI proof (P-256 JWK, c_nonce)

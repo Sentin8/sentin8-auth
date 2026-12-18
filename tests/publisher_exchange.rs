@@ -100,7 +100,7 @@ fn publisher_access_claims(sub: &str, scope: &str, exp: i64) -> AuthClaims {
 
 /// Create (or reuse) a subscriber M2M client row in the system env with the
 /// given scopes, and grant it a role in the system env (may_act). The
-/// junction `user_roles` carries env_id per the bank8 convention.
+/// junction `user_roles` carries env_id per the example convention.
 async fn seed_subscriber(pool: &PgPool, client_id: &str, scopes: &[&str]) {
     let env: uuid::Uuid = SYS_ENV.parse().unwrap();
     // RLS: the client + role writes need tenant context on the SAME

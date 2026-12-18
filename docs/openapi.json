@@ -10892,7 +10892,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Space-separated scope whitelist (e.g. \"email8:mail:read\nemail8:mail:write email8:submission:send\").\nThe allowed scopes."
+            "description": "Space-separated scope whitelist (e.g. \"example:mail:read\nexample:mail:write example:submission:send\").\nThe allowed scopes."
           },
           "label": {
             "type": "string",

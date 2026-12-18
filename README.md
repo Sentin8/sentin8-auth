@@ -284,7 +284,7 @@ Invariants (full numbered list in `DESIGN.md` §8):
   replayed jti within the window.
 - **Wallet / SD-JWT.** Key-binding check uses the embedded `jwk` +
   `sd_hash`; status lists are fetched and enforced (revocation, Status
-  List draft); QES signature ceremonies are delegated to the bank8
+  List draft); QES signature ceremonies are delegated to the example
   integration (endpoint returns NOT IMPLEMENTED until then).
 - **The in-process OIDF rig mirror.** `tests/oidf_*.rs` re-asserts every
   wire behavior the `sentin8-auth-oidf` certification campaigns exercise

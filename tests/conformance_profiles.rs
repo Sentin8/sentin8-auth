@@ -32,7 +32,7 @@ const SYS_ORG: &str = "00000000-0000-0000-0000-000000000001";
 
 /// Serialize the DB-mutating profile tests - they all write the same
 /// `security_profiles` rows (delete-then-insert), so concurrent runs
-/// race on `idx_auth_security_profiles_unique`. Same pattern as the bank8
+/// race on `idx_auth_security_profiles_unique`. Same pattern as the example
 /// payments-worker mutex-serialized tests.
 static DB_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
