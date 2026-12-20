@@ -365,7 +365,7 @@ async fn drain_and_push_post(
             });
             let resp = client
                 .post(format!("{}/v1/send", post_url.trim_end_matches('/')))
-                .header("X-Sentin8-Env-Id", env_id.to_string())
+                .header("x-sentin8-target-env-id", env_id.to_string())
                 .json(&payload)
                 .send()
                 .await;
