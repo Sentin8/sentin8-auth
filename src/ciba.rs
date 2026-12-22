@@ -893,12 +893,9 @@ pub async fn ciba_assisted_complete(
     // Bind the customer's identity and mark approved.
     // Resolve org_id from the session's env (the Session struct no longer
     // carries org_id; sentin8_sys_environments does).
-    let org_id: Uuid = sqlx::query_scalar("SELECT org_id FROM sys.environments WHERE id = $1")
-        .bind(session.env_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .unwrap_or(crate::config::SYSTEM_ORG_ID);
+    // Context-first: sys.environments is FORCE-RLS'd - a bare-pool SELECT
+    // sees no row and the fallback is the SYSTEM org, not this env's.
+    let org_id: Uuid = crate::handlers::resolve_org_id_for_env(&state.pool, session.env_id).await;
     if let Some(obj) = data.as_object_mut() {
         obj.insert("status".into(), serde_json::json!("approved"));
         obj.insert(

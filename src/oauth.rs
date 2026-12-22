@@ -2305,13 +2305,10 @@ pub async fn get_security_profile_api(
         .and_then(|s| Uuid::parse_str(s).ok());
 
     // Resolve org_id from env_id via DB lookup.
+    // Context-first: sys.environments is FORCE-RLS'd - a bare-pool SELECT
+    // sees no row and the merged security profile then has no org to match.
     let org_id = if let Some(eid) = env_id {
-        sqlx::query_scalar::<_, Uuid>(r#"SELECT org_id FROM sys.environments WHERE id = $1"#)
-            .bind(eid)
-            .fetch_optional(&state.pool)
-            .await
-            .ok()
-            .flatten()
+        Some(crate::handlers::resolve_org_id_for_env(&state.pool, eid).await)
     } else {
         None
     };

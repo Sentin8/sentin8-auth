@@ -717,14 +717,14 @@ pub async fn resolve_tenant_from_headers(pool: &PgPool, headers: &HeaderMap) -> 
 
     if let Some(env_id) = sentin8_tls_env {
         // Resolve org_id from env_id via DB lookup.
-        let org_id =
-            sqlx::query_scalar::<_, Uuid>(r#"SELECT org_id FROM sys.environments WHERE id = $1"#)
-                .bind(env_id)
-                .fetch_optional(pool)
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or(SYSTEM_ORG_ID);
+        //
+        // CONTEXT-FIRST: `sys.environments` is FORCE-RLS'd, so a bare-pool
+        // SELECT runs context-less, sees no row, and silently falls back to
+        // SYSTEM_ORG_ID - which made every downstream org-scoped read (the
+        // `/v1/branding` merge, in particular) run under the SYSTEM org and
+        // find nothing. The lookup therefore sets the tenant context for
+        // `env_id` on the SAME connection, in one explicit transaction.
+        let org_id = resolve_org_id_for_env(pool, env_id).await;
         tracing::info!(%org_id, %env_id, "auth: resolve_tenant_from_headers using tls headers");
         return (org_id, env_id);
     }
@@ -757,6 +757,41 @@ pub async fn resolve_tenant_from_headers(pool: &PgPool, headers: &HeaderMap) -> 
         .unwrap_or("");
     tracing::info!(%host, "auth: resolve_tenant_from_headers falling back to hostname lookup");
     resolve_tenant_from_hostname(pool, host).await
+}
+
+/// Resolve an environment's `org_id` (context-first).
+///
+/// `sys.environments` is FORCE-RLS'd on `sentin8_context_initialized()` +
+/// the env/org predicates, so THIS read must set the tenant context for
+/// `env_id` on the SAME connection, in one explicit transaction. A bare-pool
+/// SELECT sees no row and the caller's `unwrap_or(SYSTEM_ORG_ID)` then makes
+/// every org-scoped read downstream run under the SYSTEM org - which is how
+/// `/v1/branding` silently served defaults for a tenant that HAD branding
+/// rows (the merge queried `org_id = SYSTEM_ORG_ID`).
+///
+/// The SYSTEM env answers SYSTEM_ORG_ID directly (no row lookup needed).
+/// A failed lookup answers SYSTEM_ORG_ID (the platform plane) rather than
+/// failing the request.
+pub async fn resolve_org_id_for_env(pool: &PgPool, env_id: Uuid) -> Uuid {
+    if env_id == SYSTEM_ENV_ID {
+        return SYSTEM_ORG_ID;
+    }
+    let Ok(mut tx) = pool.begin().await else {
+        return SYSTEM_ORG_ID;
+    };
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut *tx)
+        .await;
+    let org_id: Option<Uuid> =
+        sqlx::query_scalar(r#"SELECT org_id FROM sys.environments WHERE id = $1"#)
+            .bind(env_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .ok()
+            .flatten();
+    let _ = tx.commit().await;
+    org_id.unwrap_or(SYSTEM_ORG_ID)
 }
 
 /// Legacy hostname-based tenant resolution.

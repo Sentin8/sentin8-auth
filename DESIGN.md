@@ -540,6 +540,14 @@ sequenceDiagram
   Reading `sys.branding` is declared in auth's self-registration
   (`cross_schema_grants: sys.branding SELECT`), never a blanket schema
   grant (architecture-principles §6.6).
+- **Tenant resolution is context-first**: `resolve_tenant_from_headers`
+  resolves `org_id` from the TLS `x-sentin8-env-id` through one
+  transaction that sets the tenant context for that env on the same
+  connection (`resolve_org_id_for_env`). `sys.environments` is FORCE-RLS'd,
+  so a bare-pool SELECT sees no row and would fall back to the SYSTEM org,
+  driving the merge to query `sys.branding` under the wrong org and return
+  empty branding for a tenant that has rows. The same context-first lookup
+  serves the CIBA, security-profile and delegated-token org resolutions.
 - **App scope validation**: the `client_id` query parameter is only
   honored when the client exists in the calling tenant (`auth.oauth_clients`
   row with `env_id` = the resolved env). An unknown or foreign client

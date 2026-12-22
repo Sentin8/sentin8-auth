@@ -983,6 +983,90 @@ async fn branding_discovery_serves_org_theme() {
     assert!(json["themeMode"].is_string() || json["themeMode"].is_null());
 }
 
+/// The hosted UI's branding read resolves the TENANT's org.
+///
+/// A regression: `resolve_tenant_from_headers` resolved `org_id` from
+/// `env_id` with a BARE-POOL SELECT against `sys.environments` (FORCE RLS),
+/// which under the auth service role returned no row - so `org_id` silently
+/// fell back to SYSTEM_ORG_ID and `/v1/branding` merged the SYSTEM org's
+/// (empty) branding. The tenant had branding rows; the sign-in page showed
+/// the platform defaults.
+///
+/// Seeds a tenant (org + env + an org-scoped branding row) via the superuser
+/// DSN, then calls `/v1/branding` with the TLS `x-sentin8-env-id` header the
+/// proxy stamps, and asserts the tenant's colour/logo/text come back.
+///
+/// JSON field names are snake_case (the DTO derives plain Serialize; the
+/// existing shape test above checks `themeMode`, which is the one camelCase
+/// alias the UI reads, but the payload keys are `primary_color` / `logo_url`
+/// / `sign_in_text`).
+#[tokio::test]
+async fn branding_resolves_the_tenant_org_from_the_tls_env_header() {
+    let Some((app, _pool)) = spawn_server().await else {
+        return;
+    };
+    let super_dsn = std::env::var("DATABASE_URL")
+        .or_else(|_| std::env::var("SENTIN8_TEST_FIXTURE_DSN"))
+        .unwrap_or_else(|_| "postgres://sentin8@localhost:5432/sentin8".into());
+    let org_id = uuid::Uuid::new_v4();
+    let env_id = uuid::Uuid::new_v4();
+    seed_tenant_fixture(&super_dsn, org_id, env_id)
+        .await
+        .expect("seed tenant fixture");
+
+    // The org-scoped branding row, seeded with the superuser DSN under the
+    // tenant's context (branding is sys-owned; auth only SELECTs it).
+    {
+        let pool = sqlx::PgPool::connect(&super_dsn).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+            .bind(env_id)
+            .execute(&mut *tx)
+            .await;
+        sqlx::query(
+            r#"INSERT INTO sys.branding
+                   (org_id, env_id, app_id, scope, logo_url, primary_color,
+                    accent_color, theme_mode, sign_in_text)
+               VALUES ($1, NULL, NULL, 'org', $2, $3, $4, 'dark', $5)"#,
+        )
+        .bind(org_id)
+        .bind("https://tenant.example/brand/logo.png")
+        .bind("#D4A63A")
+        .bind("#F2D16B")
+        .bind("Sign in to your tenant account.")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        pool.close().await;
+    }
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/v1/branding")
+                .header("x-sentin8-env-id", env_id.to_string())
+                .header("host", "auth.test.local.sentin8.dev")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+    assert_eq!(
+        json["primary_color"], "#D4A63A",
+        "the tenant's org branding must resolve - not the SYSTEM org fallback: {json}"
+    );
+    assert_eq!(json["logo_url"], "https://tenant.example/brand/logo.png");
+    assert_eq!(json["sign_in_text"], "Sign in to your tenant account.");
+}
+
 #[tokio::test]
 async fn identify_serves_same_shape_for_known_and_unknown_emails() {
     // IDFIRST-1: the identify step answers the SAME 200 shape whether

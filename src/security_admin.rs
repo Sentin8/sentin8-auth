@@ -300,12 +300,15 @@ pub async fn put_security_selection(
         .with_overlay(req.overlay.as_deref().unwrap_or("none"));
 
     // Resolve the env's org for the profile row.
-    let org_id: Uuid = sqlx::query_scalar("SELECT org_id FROM sys.environments WHERE id = $1")
-        .bind(auth.env_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown env".into()))?;
+    // Context-first: sys.environments is FORCE-RLS'd, so a bare-pool SELECT
+    // sees no row and the caller's fallback was the SYSTEM org.
+    let org_id: Uuid = {
+        let resolved = crate::handlers::resolve_org_id_for_env(&state.pool, auth.env_id).await;
+        if resolved == crate::config::SYSTEM_ORG_ID {
+            return Err((StatusCode::BAD_REQUEST, "unknown env".into()));
+        }
+        resolved
+    };
 
     // Upsert the env-scoped profile row with the reset flags.
     sqlx::query(
@@ -429,12 +432,13 @@ pub async fn put_security_detail(
     let auth =
         require_sentin8or_access_with_env(&state, &headers, q.target_env_id.as_deref()).await?;
 
-    let org_id: Uuid = sqlx::query_scalar("SELECT org_id FROM sys.environments WHERE id = $1")
-        .bind(auth.env_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown env".into()))?;
+    let org_id: Uuid = {
+        let resolved = crate::handlers::resolve_org_id_for_env(&state.pool, auth.env_id).await;
+        if resolved == crate::config::SYSTEM_ORG_ID {
+            return Err((StatusCode::BAD_REQUEST, "unknown env".into()));
+        }
+        resolved
+    };
 
     // Ensure the env row exists (seed from the current defaults if absent)
     // so the partial update has a row to land on.
