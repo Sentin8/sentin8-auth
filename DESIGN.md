@@ -1233,6 +1233,24 @@ recommended fields (advertised only when actually supported):
 - OAuth 2.1 posture: `code_challenge_methods_supported` is `S256`
   only; PKCE stays mandatory for public clients (RFC 8252 §8.1).
 
+### Revocation on a public client
+
+`POST /oauth/revoke` accepts a PUBLIC client (auth method `none`) that
+names its `client_id` - the same rule `/oauth/token` and `/oauth/par`
+apply. Every DCR-registered app-instance client is public, and its
+`client_id` IS its credential: without this the BFF's sign-out revoke
+answered `401 invalid_client`, the Auth session behind the browser's
+`__session` cookie survived sign-out, and the next `/oauth/authorize`
+silently re-issued a code from the stale cookie (the user appeared to
+stay signed in without a sign-in page).
+
+Revoking a refresh token ends the OP session: the `sessions` row for
+that user in the token's env is flipped to `revoked` (FORCE-RLS - the
+UPDATE runs under the token's own tenant context on the same connection),
+and `sentin8:auth:session:revoked` rides the same transaction so the BFF
+session-reaper kills cached sessions. `POST /oauth/introspect` remains
+confidential-only (RFC 7662).
+
 ### 9a.5 Certification runbook (per profile)
 
 The rig collateral lives in **`sentin8-auth-oidf/conformance/`**; the

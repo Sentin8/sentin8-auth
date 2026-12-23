@@ -8587,7 +8587,14 @@ pub async fn revoke(
     headers: HeaderMap,
     axum::Form(req): axum::Form<RevokeRequest>,
 ) -> Result<StatusCode, TokenError> {
-    // Client auth is mandatory on revocation (RFC 7009 ).
+    // Client auth is mandatory on revocation (RFC 7009 ). A PUBLIC client
+    // (the DCR-registered app-instance client a BFF or a native app signed
+    // in with) satisfies it by naming its client_id - the same rule the
+    // token and PAR endpoints apply. Without this the BFF's sign-out revoke
+    // could never succeed: every app-instance client is public, so the
+    // call answered 401 invalid_client and the OP session behind the
+    // browser's `__session` cookie survived the sign-out, letting the next
+    // /oauth/authorize silently re-issue a code from the stale cookie.
     let _client = authenticate_client(
         &state,
         &headers,
@@ -8595,8 +8602,9 @@ pub async fn revoke(
         req.client_secret.as_deref(),
         None,
         true,
-        // RFC 7009 : revocation requires client auth.
-        false,
+        // RFC 7009 requires an authenticated caller; a named public client
+        // is that caller (client_id is still validated to exist).
+        true,
     )
     .await
     .map_err(|(s, m)| TokenError::OAuth(OAuthTokenError::with_desc(s, "invalid_client", m)))?;
@@ -8609,38 +8617,47 @@ pub async fn revoke(
             "refresh" => {
                 // Denylist the jti...
                 revoke_jti(&state, &claims.jti, remaining).await;
-                // ..and revoke the user's active sessions so the cookie
-                // dies with the refresh token (defense-in-depth).
-                if let Ok(uid) = Uuid::parse_str(&claims.sub) {
+                // ..and revoke the user's active sessions so the browser's
+                // `__session` cookie dies with the refresh token. This is
+                // what ends the OP session: without it the next
+                // /oauth/authorize silently re-issues a code from the stale
+                // cookie and the user never sees a sign-in page again.
+                //
+                // `sessions` is FORCE-RLS, so the UPDATE must run under the
+                // token's own tenant context on the same connection - a
+                // context-less UPDATE matches zero rows under the service
+                // role and leaves every session active.
+                let env_id = claims
+                    .env_id
+                    .as_deref()
+                    .and_then(|s| Uuid::parse_str(s).ok())
+                    .unwrap_or(SYSTEM_ENV_ID);
+                if let Ok(mut tx) = state.pool.begin().await {
+                    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+                        .bind(env_id)
+                        .execute(&mut *tx)
+                        .await;
                     let _ = sqlx::query(
                         r#"UPDATE sessions SET status = 'revoked', updated_at = now()
-                           WHERE user_id = $1 AND status = 'active'"#,
+                           WHERE user_id = $1 AND env_id = $2 AND status = 'active'"#,
                     )
-                    .bind(uid)
-                    .execute(&state.pool)
+                    .bind(Uuid::parse_str(&claims.sub).unwrap_or(Uuid::nil()))
+                    .bind(env_id)
+                    .execute(&mut *tx)
                     .await;
-                    // Continuous access evaluation (auth DESIGN §10): subject-scope
-                    // revocation - the BFF session-reaper kills every cached BFF
-                    // session for the user on the next request. Best-effort emit
-                    // (own tx, never blocks the revocation above).
-                    let env_id = claims
-                        .env_id
-                        .as_deref()
-                        .and_then(|s| Uuid::parse_str(s).ok())
-                        .unwrap_or(SYSTEM_ENV_ID);
-                    crate::events::emit_event(
-                        &state.pool,
+                    // Continuous access evaluation (auth DESIGN §10): the
+                    // subject-scope revocation rides the SAME transaction -
+                    // the BFF session-reaper kills every cached BFF session
+                    // for the user on the next request.
+                    crate::events::emit_session_revoked(
+                        &mut tx,
                         env_id,
-                        "sentin8:auth:session:revoked",
-                        crate::events::session_revoked_payload(
-                            &claims.sub,
-                            &env_id.to_string(),
-                            None,
-                            &_client.client_id,
-                            "oauth_revoke",
-                        ),
+                        &claims.sub,
+                        None,
+                        "oauth_revoke",
                     )
                     .await;
+                    let _ = tx.commit().await;
                 }
                 tracing::info!(
                     jti = %claims.jti,

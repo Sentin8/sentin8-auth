@@ -773,6 +773,207 @@ async fn conf_revoke_refresh_introspect_inactive_and_refresh_fails() {
     );
 }
 
+// ═══════════ Public-client revocation (app-instance / BFF sign-out) ═══════════
+
+/// Register a PUBLIC client (auth method `none`) in the system env - the
+/// shape every DCR-registered app-instance client has.
+async fn register_public_client(pool: &PgPool) -> String {
+    let client_id = format!("public-client-{}", uuid::Uuid::new_v4().simple());
+    let mut tx = pool.begin().await.unwrap();
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(SYS_ENV)
+        .execute(&mut *tx)
+        .await;
+    sqlx::query(
+        r#"INSERT INTO oauth_clients
+             (id, env_id, client_id, client_name, client_secret_hash,
+              redirect_uris, grant_types, response_types, token_endpoint_auth_method, scopes)
+           VALUES ($1, $2, $3, 'Public Sign-out Client', NULL,
+                   ARRAY['https://app.example.com/callback'], ARRAY['authorization_code','refresh_token'],
+                   ARRAY['code'], 'none', ARRAY['openid','profile','email','offline_access'])"#,
+    )
+    .bind(uuid::Uuid::new_v4())
+    .bind(SYS_ENV)
+    .bind(&client_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    client_id
+}
+
+/// A PUBLIC client (auth method `none` - the app-instance client a BFF
+/// signs in with) can revoke its own refresh token by naming its
+/// client_id, and that revocation ends the OP session: the row behind the
+/// browser's `__session` cookie is revoked, so the next /oauth/authorize
+/// cannot silently re-issue a code. Without this the sign-out was a
+/// no-op (401 invalid_client) and the user appeared to remain signed in.
+#[tokio::test]
+async fn conf_public_client_revokes_refresh_token_and_its_session() {
+    let Some((app, pool)) = spawn_server().await else {
+        return;
+    };
+    let (_email, _pw, session_token) = sign_up_user(&app).await;
+    let client_id = register_public_client(&pool).await;
+    let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let redirect = urlencode("https://app.example.com/callback");
+
+    // Authorize with a public client (no secret anywhere).
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/par")
+                .header("x-sentin8-env-id", SYS_ENV.to_string())
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "response_type=code&client_id={client_id}&redirect_uri={redirect}&scope=openid%20offline_access&state=s1&code_challenge={challenge}&code_challenge_method=S256"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED, "PAR push must succeed");
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let request_uri = json["request_uri"].as_str().unwrap().to_string();
+
+    let (status, body) = authorize_continue(
+        &app,
+        &pool,
+        &session_token,
+        &format!("/oauth/authorize?client_id={client_id}&request_uri={request_uri}"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "authorize/continue must succeed: {body}"
+    );
+    let code = body["redirect_url"]
+        .as_str()
+        .and_then(|u| {
+            url::Url::parse(u).ok().and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "code")
+                    .map(|(_, v)| v.to_string())
+            })
+        })
+        .unwrap_or_default();
+
+    // Exchange the code (public client: client_id only, no secret).
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("x-sentin8-env-id", SYS_ENV.to_string())
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "grant_type=authorization_code&code={code}&client_id={client_id}&redirect_uri=https%3A%2F%2Fapp.example.com%2Fcallback&code_verifier={verifier}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "public-client code exchange must succeed: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let tokens: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let refresh = tokens["refresh_token"]
+        .as_str()
+        .expect("refresh token issued")
+        .to_string();
+
+    // The OP session behind the cookie is ACTIVE before the revocation.
+    let session_active = |pool: PgPool, token: String| async move {
+        let mut tx = pool.begin().await.unwrap();
+        let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+            .bind(SYS_ENV)
+            .execute(&mut *tx)
+            .await;
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM sessions WHERE token_id = $1")
+                .bind(&token)
+                .fetch_optional(&mut *tx)
+                .await
+                .unwrap();
+        tx.rollback().await.ok();
+        status
+    };
+    assert_eq!(
+        session_active(pool.clone(), session_token.clone())
+            .await
+            .as_deref(),
+        Some("active")
+    );
+
+    // Revoke the refresh token naming the PUBLIC client (RFC 7009: the
+    // client_id is the credential for an auth-method-none client).
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/revoke")
+                .header("x-sentin8-env-id", SYS_ENV.to_string())
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!("token={refresh}&client_id={client_id}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::OK,
+        "a public client must be able to revoke its own refresh token"
+    );
+
+    // The OP session is REVOKED - the stale `__session` cookie can no
+    // longer silently authorize.
+    assert_eq!(
+        session_active(pool.clone(), session_token.clone())
+            .await
+            .as_deref(),
+        Some("revoked"),
+        "revoking the refresh token must end the Auth session behind the cookie"
+    );
+
+    // And the revoked refresh token is refused by the refresh grant.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header("x-sentin8-env-id", SYS_ENV.to_string())
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(format!(
+                    "grant_type=refresh_token&refresh_token={refresh}&client_id={client_id}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::BAD_REQUEST,
+        "a revoked refresh token must fail the refresh grant"
+    );
+}
+
 // ═══════════════════ #9 - ID token issuance ═════════════════════
 
 /// Code exchange with the `openid` scope returns an ID token carrying the
