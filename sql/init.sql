@@ -502,6 +502,15 @@ CREATE TABLE IF NOT EXISTS auth.oauth_clients (
     -- the user for consent. First-party apps (Dash, eBank, eTeller) set
     -- this to false; third-party apps keep the default true.
     consent_required BOOLEAN NOT NULL DEFAULT true,
+    -- Whether this client's app instance admits public sign-up. Mirrors
+    -- `sys.app_instances.allow_signup`, carried to Auth at DCR by the
+    -- registering App (and synced on reconcile). False is the employee-app
+    -- posture: its people are provisioned by the organisation and granted
+    -- the instance role, so the hosted UI renders no self-service door and
+    -- a sign-up naming this client is refused. Defaults true so platform
+    -- clients (dash, sentin8-cli) and pre-existing rows keep the behaviour
+    -- they had before the policy existed.
+    allow_signup BOOLEAN NOT NULL DEFAULT true,
     -- Rich Authorization Requests (RFC 9396, SEC.PROF.4). The
     -- `authorization_details` request types this client may request. An
     -- empty array rejects all RAR requests for the client (default).
@@ -552,6 +561,12 @@ CREATE TABLE IF NOT EXISTS auth.oauth_clients (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- allow_signup on an already-created table (greenfield: init.sql is edited
+-- in place and re-applied - CREATE TABLE IF NOT EXISTS does not add a column
+-- to a table that already exists).
+ALTER TABLE auth.oauth_clients
+    ADD COLUMN IF NOT EXISTS allow_signup BOOLEAN NOT NULL DEFAULT true;
 
 CREATE INDEX IF NOT EXISTS idx_auth_oauth_clients_client_id ON auth.oauth_clients (client_id);
 

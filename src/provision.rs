@@ -240,6 +240,105 @@ pub async fn provision_client_scopes(
     })))
 }
 
+/// `POST /v1/admin/provision/client_signup` - set a DCR client's signup policy.
+///
+/// The client's `allow_signup` mirrors the owning app instance's
+/// `allow_signup` (`sys.app_instances`). The instance is App's record and the
+/// client is Auth's, so App syncs the policy here at install (through DCR
+/// metadata) and again on reconcile, the same way it syncs the scope set.
+///
+/// Scoped like `client_scopes`: the caller must be provisioning AND the client
+/// must already exist in the env the caller is provisioning into.
+#[derive(Debug, Deserialize, ToSchema)]
+/// Request body for provisionclientsignup.
+pub struct ProvisionClientSignupRequest {
+    /// env identifier.
+    pub env_id: Uuid,
+    /// The DCR client id whose signup policy is being set.
+    pub client_id: String,
+    /// Whether this client's users may self-register.
+    pub allow_signup: bool,
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "provision.client_signup",
+    path = "/v1/admin/provision/client_signup",
+    request_body = ProvisionClientSignupRequest,
+    responses(
+        (status = 200, description = "The signup policy now stored for the client"),
+        (status = 403, description = "Missing provisioning scope, or the client is not in the caller's env"),
+    ),
+    security(("sentin8:auth:admin:write" = [])),
+    tag = "auth",
+)]
+/// `POST /v1/admin/provision/client_signup` - set a DCR client's signup policy.
+///
+/// @param state - Auth state.
+/// @param headers - Caller headers, bearer or mTLS.
+/// @param req - Client id, env, and the signup policy.
+/// @returns The policy now stored, so the caller can confirm rather than assume.
+pub async fn provision_client_signup(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProvisionClientSignupRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let _env = authorize_provisioning(&state, &headers).await?;
+    if req.client_id.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "client_id must not be empty".into(),
+        ));
+    }
+
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    crate::admin::set_tenant_context(&mut conn, req.env_id).await;
+
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT client_id FROM oauth_clients WHERE client_id = $1 AND env_id = $2",
+    )
+    .bind(&req.client_id)
+    .bind(req.env_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if existing.is_none() {
+        let _ = conn.rollback().await;
+        return Err((
+            StatusCode::NOT_FOUND,
+            format!("no client '{}' in env {}", req.client_id, req.env_id),
+        ));
+    }
+
+    let n = sqlx::query(
+        "UPDATE oauth_clients SET allow_signup = $2, updated_at = now() \
+          WHERE client_id = $1",
+    )
+    .bind(&req.client_id)
+    .bind(req.allow_signup)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .rows_affected();
+    let _ = conn.commit().await;
+
+    tracing::info!(
+        client_id = %req.client_id,
+        env_id = %req.env_id,
+        allow_signup = req.allow_signup,
+        "auth: set DCR client signup policy (provisioning)"
+    );
+    Ok(Json(serde_json::json!({
+        "client_id": req.client_id,
+        "allow_signup": req.allow_signup,
+        "updated": n > 0,
+    })))
+}
+
 /// `POST /v1/admin/provision/role_nesting` - nest child under parent (idempotent).
 #[derive(Debug, Deserialize, ToSchema)]
 /// Request body for provisionrolenesting.

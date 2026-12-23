@@ -147,6 +147,14 @@ pub struct RegisterRequest {
     #[serde(default = "default_true")]
     /// The consent required.
     pub consent_required: bool,
+    // ── Sign-up policy ──
+    /// Whether this client's users may self-register. False is the
+    /// employee-app posture (the organisation provisions its people); the
+    /// hosted UI renders no sign-up door and a sign-up naming this client
+    /// is refused. Absent = true (the historical behaviour).
+    #[serde(default = "default_true")]
+    /// The allow signup flag.
+    pub allow_signup: bool,
     // ── CIBA (OIDC CIBA §4 registration parameter, DESIGN §9a.7) ──
     /// The client's ping-mode notification callback. Absent = the
     /// client uses poll delivery only.
@@ -256,6 +264,8 @@ pub struct RegisterResponse {
     pub application_type: String,
     /// The consent required.
     pub consent_required: bool,
+    /// Whether this client's users may self-register.
+    pub allow_signup: bool,
 }
 
 // ── RFC 7592 Management ───────────────────────────────────────────────
@@ -333,6 +343,10 @@ pub struct UpdateRequest {
     #[serde(default)]
     /// The sector identifier URI.
     pub sector_identifier_uri: Option<String>,
+    #[serde(default)]
+    /// Whether this client's users may self-register (COALESCE onto the
+    /// existing value per RFC 7592).
+    pub allow_signup: Option<bool>,
     #[serde(default)]
     /// The consent required.
     pub consent_required: Option<bool>,
@@ -828,7 +842,8 @@ pub async fn register(
                 jwks_uri, jwks, sector_identifier_uri, application_type,
                 registration_access_token_hash, dcr_protected,
                 tls_client_auth_subject_dn, self_signed_tls_client_auth_thumbprint,
-                consent_required, backchannel_client_notification_endpoint,
+                consent_required, allow_signup,
+                backchannel_client_notification_endpoint,
                 post_logout_redirect_uris, initiate_login_uri,
                 backchannel_logout_uri, backchannel_logout_session_required,
                 frontchannel_logout_uri, frontchannel_logout_session_required,
@@ -838,14 +853,15 @@ pub async fn register(
                    $11, $12, $13, $14, $15, $16, $17, $18, $19,
                    $20, $21, $22, $23, $24, $25, $26, true,
                    $27, $28, $29, $30,
-                   $31, $32, $33, $34, $35, $36, $37, $38)
+                   $31, $32, $33, $34, $35, $36, $37, $38, $39)
            RETURNING
                client_id, client_id_issued_at, client_secret_expires_at,
                client_name, redirect_uris, grant_types, response_types,
                token_endpoint_auth_method, scopes,
                software_id, software_statement,
                logo_uri, client_uri, policy_uri, tos_uri, contacts,
-               application_type, consent_required, post_logout_redirect_uris,
+               application_type, consent_required, allow_signup,
+               post_logout_redirect_uris,
                initiate_login_uri, backchannel_logout_uri,
                backchannel_logout_session_required,
                frontchannel_logout_uri, frontchannel_logout_session_required"#,
@@ -882,6 +898,7 @@ pub async fn register(
         req.tls_client_auth_subject_dn.as_deref(),
         req.self_signed_tls_client_auth_thumbprint.as_deref(),
         req.consent_required,
+        req.allow_signup,
         // CIBA (DESIGN §9a.7) - the ping-mode notification callback,
         // registered through DCR exactly like the suite does.
         req.backchannel_client_notification_endpoint.as_deref(),
@@ -945,6 +962,7 @@ pub async fn register(
             tos_uri: row.tos_uri,
             contacts: row.contacts,
             application_type: row.application_type,
+            allow_signup: row.allow_signup,
             consent_required: row.consent_required,
             initiate_login_uri: row.initiate_login_uri,
             backchannel_logout_uri: row.backchannel_logout_uri,
@@ -1003,7 +1021,7 @@ pub async fn get_client(
                software_id, software_statement,
                logo_uri, client_uri, policy_uri, tos_uri, contacts,
                jwks_uri, jwks, sector_identifier_uri, application_type,
-               registration_access_token_hash, consent_required,
+               registration_access_token_hash, consent_required, allow_signup,
                initiate_login_uri, backchannel_logout_uri,
                backchannel_logout_session_required,
                frontchannel_logout_uri, frontchannel_logout_session_required
@@ -1050,6 +1068,7 @@ pub async fn get_client(
         "frontchannel_logout_session_required": row.frontchannel_logout_session_required,
         "application_type": row.application_type,
         "consent_required": row.consent_required,
+        "allow_signup": row.allow_signup,
     })))
 }
 
@@ -1166,11 +1185,12 @@ pub async fn update_client(
                software_id = COALESCE($16, software_id),
                software_statement = COALESCE($17, software_statement),
                consent_required = COALESCE($18, consent_required),
-               initiate_login_uri = COALESCE($19, initiate_login_uri),
-               backchannel_logout_uri = COALESCE($20, backchannel_logout_uri),
-               backchannel_logout_session_required = COALESCE($21, backchannel_logout_session_required),
-               frontchannel_logout_uri = COALESCE($22, frontchannel_logout_uri),
-               frontchannel_logout_session_required = COALESCE($23, frontchannel_logout_session_required),
+               allow_signup = COALESCE($19, allow_signup),
+               initiate_login_uri = COALESCE($20, initiate_login_uri),
+               backchannel_logout_uri = COALESCE($21, backchannel_logout_uri),
+               backchannel_logout_session_required = COALESCE($22, backchannel_logout_session_required),
+               frontchannel_logout_uri = COALESCE($23, frontchannel_logout_uri),
+               frontchannel_logout_session_required = COALESCE($24, frontchannel_logout_session_required),
                updated_at = now()
            WHERE client_id = $1
            RETURNING
@@ -1180,6 +1200,7 @@ pub async fn update_client(
                software_id, software_statement,
                logo_uri, client_uri, policy_uri, tos_uri, contacts,
                jwks_uri, jwks, sector_identifier_uri, application_type, consent_required,
+               allow_signup,
                initiate_login_uri, backchannel_logout_uri,
                backchannel_logout_session_required,
                frontchannel_logout_uri, frontchannel_logout_session_required"#,
@@ -1201,6 +1222,7 @@ pub async fn update_client(
         req.software_id.as_deref(),
         req.software_statement.as_deref(),
         req.consent_required,
+        req.allow_signup,
         req.initiate_login_uri.as_deref().filter(|u| !u.is_empty()),
         // OIDC Back-Channel Logout §2.2 - both RP metadata fields ride the
         // RFC 7592 update (the static client's bc registration path).
@@ -1254,6 +1276,7 @@ pub async fn update_client(
         "backchannel_logout_uri": row.backchannel_logout_uri,
         "backchannel_logout_session_required": row.backchannel_logout_session_required,
         "frontchannel_logout_uri": row.frontchannel_logout_uri,
+        "allow_signup": row.allow_signup,
         "frontchannel_logout_session_required": row.frontchannel_logout_session_required,
         "application_type": row.application_type,
         "consent_required": row.consent_required,

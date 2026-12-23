@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE oauth_clients SET\n               client_name = COALESCE($2, client_name),\n               redirect_uris = $3,\n               grant_types = $4,\n               response_types = $5,\n               token_endpoint_auth_method = $6,\n               scopes = $7,\n               logo_uri = COALESCE($8, logo_uri),\n               client_uri = COALESCE($9, client_uri),\n               policy_uri = COALESCE($10, policy_uri),\n               tos_uri = COALESCE($11, tos_uri),\n               contacts = $12,\n               jwks_uri = COALESCE($13, jwks_uri),\n               jwks = COALESCE($14, jwks),\n               sector_identifier_uri = COALESCE($15, sector_identifier_uri),\n               software_id = COALESCE($16, software_id),\n               software_statement = COALESCE($17, software_statement),\n               consent_required = COALESCE($18, consent_required),\n               initiate_login_uri = COALESCE($19, initiate_login_uri),\n               backchannel_logout_uri = COALESCE($20, backchannel_logout_uri),\n               backchannel_logout_session_required = COALESCE($21, backchannel_logout_session_required),\n               frontchannel_logout_uri = COALESCE($22, frontchannel_logout_uri),\n               frontchannel_logout_session_required = COALESCE($23, frontchannel_logout_session_required),\n               updated_at = now()\n           WHERE client_id = $1\n           RETURNING\n               client_id, client_id_issued_at, client_secret_expires_at,\n               client_name, redirect_uris, grant_types, response_types,\n               token_endpoint_auth_method, scopes,\n               software_id, software_statement,\n               logo_uri, client_uri, policy_uri, tos_uri, contacts,\n               jwks_uri, jwks, sector_identifier_uri, application_type, consent_required,\n               initiate_login_uri, backchannel_logout_uri,\n               backchannel_logout_session_required,\n               frontchannel_logout_uri, frontchannel_logout_session_required",
+  "query": "UPDATE oauth_clients SET\n               client_name = COALESCE($2, client_name),\n               redirect_uris = $3,\n               grant_types = $4,\n               response_types = $5,\n               token_endpoint_auth_method = $6,\n               scopes = $7,\n               logo_uri = COALESCE($8, logo_uri),\n               client_uri = COALESCE($9, client_uri),\n               policy_uri = COALESCE($10, policy_uri),\n               tos_uri = COALESCE($11, tos_uri),\n               contacts = $12,\n               jwks_uri = COALESCE($13, jwks_uri),\n               jwks = COALESCE($14, jwks),\n               sector_identifier_uri = COALESCE($15, sector_identifier_uri),\n               software_id = COALESCE($16, software_id),\n               software_statement = COALESCE($17, software_statement),\n               consent_required = COALESCE($18, consent_required),\n               allow_signup = COALESCE($19, allow_signup),\n               initiate_login_uri = COALESCE($20, initiate_login_uri),\n               backchannel_logout_uri = COALESCE($21, backchannel_logout_uri),\n               backchannel_logout_session_required = COALESCE($22, backchannel_logout_session_required),\n               frontchannel_logout_uri = COALESCE($23, frontchannel_logout_uri),\n               frontchannel_logout_session_required = COALESCE($24, frontchannel_logout_session_required),\n               updated_at = now()\n           WHERE client_id = $1\n           RETURNING\n               client_id, client_id_issued_at, client_secret_expires_at,\n               client_name, redirect_uris, grant_types, response_types,\n               token_endpoint_auth_method, scopes,\n               software_id, software_statement,\n               logo_uri, client_uri, policy_uri, tos_uri, contacts,\n               jwks_uri, jwks, sector_identifier_uri, application_type, consent_required,\n               allow_signup,\n               initiate_login_uri, backchannel_logout_uri,\n               backchannel_logout_session_required,\n               frontchannel_logout_uri, frontchannel_logout_session_required",
   "describe": {
     "columns": [
       {
@@ -110,26 +110,31 @@
       },
       {
         "ordinal": 21,
+        "name": "allow_signup",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 22,
         "name": "initiate_login_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "backchannel_logout_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "backchannel_logout_session_required",
         "type_info": "Bool"
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "frontchannel_logout_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "frontchannel_logout_session_required",
         "type_info": "Bool"
       }
@@ -153,6 +158,7 @@
         "Text",
         "Text",
         "Text",
+        "Bool",
         "Bool",
         "Text",
         "Text",
@@ -183,6 +189,7 @@
       true,
       false,
       false,
+      false,
       true,
       true,
       false,
@@ -190,5 +197,5 @@
       false
     ]
   },
-  "hash": "83e23b5ed4fda994b92fa30d422ab8ee0fd673b2faf5b9a71c1a6d960a0bfa19"
+  "hash": "076cca69876ca847f536ed558ede5e09a13656695779f713e8c86d384396fead"
 }

@@ -4272,8 +4272,8 @@ pub async fn authorize(
     // app role and every authorize request failed with "unknown client_id".
     let client_row = with_client_env(&state, params.client_id.clone()).await;
     let client_row = match client_row {
-        Some((consent_required, redirect_uris, rar_types)) => {
-            (consent_required, redirect_uris, rar_types)
+        Some((consent_required, redirect_uris, rar_types, allow_signup)) => {
+            (consent_required, redirect_uris, rar_types, allow_signup)
         }
         None => {
             // RFC 6749 §4.1.2.1 (DESIGN §9a.22 - the browser-visible
@@ -4299,7 +4299,8 @@ pub async fn authorize(
                 .into_response();
         }
     };
-    let (_consent_required_meta, client_redirect_uris, client_rar_types) = client_row;
+    let (_consent_required_meta, client_redirect_uris, client_rar_types, client_allow_signup) =
+        client_row;
 
     // - inline RAR (PAR-stored details were validated at push
     // time): each `type` must be in the client's registered
@@ -5199,6 +5200,26 @@ pub async fn authorize(
         .as_deref()
         .map(|s| s.eq_ignore_ascii_case("signup"))
         .unwrap_or(false);
+    // Sign-up is a per-client policy, not a global one: the app instance the
+    // user is signing INTO decides whether self-registration exists at all
+    // (an employee app has no self-service door - its people are provisioned
+    // by the organisation). A sign-up landing on a client that does not
+    // admit it is refused rather than shown a form the instance gate would
+    // then reject.
+    if is_signup && !client_allow_signup {
+        tracing::warn!(
+            client_id = %params.client_id,
+            "authorize: screen_hint=signup refused - client does not admit sign-up"
+        );
+        return (
+            StatusCode::FORBIDDEN,
+            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            crate::login_page::authorize_error_page(
+                "Sign-up is not available for this application - ask your administrator for access.",
+            ),
+        )
+            .into_response();
+    }
     let ui_page = if is_signup {
         "/sign-up"
     } else if q.ui_login_page == Some(true) {
@@ -5444,9 +5465,10 @@ pub async fn authorize_continue(
     // re-validate the redirect_uri against the client's
     // registered allow-list before issuing any code (open-redirect
     // defense). Context-scoped lookup (RLS).
-    let (_consent_meta, redirect_uris, _rar_types) = with_client_env(&state, req.client_id.clone())
-        .await
-        .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown client_id".into()))?;
+    let (_consent_meta, redirect_uris, _rar_types, _allow_signup) =
+        with_client_env(&state, req.client_id.clone())
+            .await
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, "unknown client_id".into()))?;
     if !redirect_uri_registered(&redirect_uris, &req.redirect_uri) {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -10391,14 +10413,15 @@ async fn client_uses_backchannel_logout(
 async fn with_client_env(
     state: &AppState,
     client_id: String,
-) -> Option<(bool, Vec<String>, Vec<String>)> {
+) -> Option<(bool, Vec<String>, Vec<String>, bool)> {
     let mut tx = state.pool.begin().await.ok()?;
     let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
         .bind(crate::config::SYSTEM_ENV_ID)
         .execute(&mut *tx)
         .await;
     let row = sqlx::query!(
-        r#"SELECT consent_required, redirect_uris, authorization_details_types
+        r#"SELECT consent_required, redirect_uris, authorization_details_types,
+                  allow_signup
              FROM oauth_clients WHERE client_id = $1"#,
         client_id,
     )
@@ -10412,6 +10435,7 @@ async fn with_client_env(
             r.consent_required,
             r.redirect_uris,
             r.authorization_details_types,
+            r.allow_signup,
         )
     })
 }

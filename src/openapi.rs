@@ -18,6 +18,7 @@ paths(
         crate::handlers::branding,
         crate::handlers::branding_font,
         crate::provision::provision_client_scopes,
+        crate::provision::provision_client_signup,
         crate::handlers::get_session,
         crate::handlers::sign_in,        crate::identify::identify,        crate::handlers::sign_up,
         crate::handlers::sign_out,

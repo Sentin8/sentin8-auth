@@ -335,6 +335,13 @@ pub struct SignUpRequest {
     #[serde(default)]
     /// The last name.
     pub last_name: Option<String>,
+    /// The OAuth client the hosted UI is signing up for (the authorize
+    /// request's `client_id`). When present the client's signup policy is
+    /// enforced: an employee-app client (`allow_signup = false`) refuses a
+    /// self-registration. Absent (the CLI, older UI builds) keeps the
+    /// historical behaviour.
+    #[serde(default)]
+    pub client_id: Option<String>,
 }
 
 /// Sign up.
@@ -385,6 +392,30 @@ pub async fn sign_up(
             StatusCode::BAD_REQUEST,
             "password must be at least 8 characters".into(),
         ));
+    }
+
+    // Sign-up is a per-client policy: the app the user is signing up for
+    // decides whether self-registration exists (an employee app has none -
+    // the organisation provisions its people). Enforced here, not only in
+    // the hosted UI, so a direct POST cannot bypass a hidden link.
+    if let Some(client_id) = req
+        .client_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let allow_signup = client_allow_signup(&state.pool, client_id).await;
+        if !allow_signup {
+            tracing::warn!(
+                %client_id,
+                email = %req.email,
+                "auth: sign_up refused - client does not admit sign-up"
+            );
+            return Err((
+                StatusCode::FORBIDDEN,
+                "sign-up is not available for this application".into(),
+            ));
+        }
     }
 
     // Resolve org/env from TLS headers .
@@ -688,6 +719,33 @@ pub async fn sign_out(State(state): State<AppState>, headers: HeaderMap) -> Resp
         Json(serde_json::json!({"status": "signed out"})),
     )
         .into_response()
+}
+
+/// Whether the named OAuth client's users may self-register.
+///
+/// Reads `oauth_clients.allow_signup` on the platform-plane transaction (the
+/// sign-up surface is pre-session, so the same SYSTEM env context the
+/// authorize lookup uses). An unknown client or a read failure answers
+/// `true` - the historical behaviour - so the check can only ever REMOVE a
+/// door that the instance explicitly closed, never add one.
+async fn client_allow_signup(pool: &PgPool, client_id: &str) -> bool {
+    let Ok(mut tx) = pool.begin().await else {
+        return true;
+    };
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(SYSTEM_ENV_ID)
+        .execute(&mut *tx)
+        .await;
+    let allow = sqlx::query_scalar::<_, bool>(
+        "SELECT allow_signup FROM oauth_clients WHERE client_id = $1",
+    )
+    .bind(client_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .ok()
+    .flatten();
+    let _ = tx.commit().await;
+    allow.unwrap_or(true)
 }
 
 // ── Branding ────────────────────────────────────────────────────────────
@@ -1257,6 +1315,7 @@ pub async fn client_display(
             client_uri: None,
             policy_uri: None,
             tos_uri: None,
+            allow_signup: None,
         });
     }
     // RLS (§4.3d): the sign-in surface is pre-session; the oauth_clients
@@ -1271,7 +1330,8 @@ pub async fn client_display(
                 .await;
             let r: Option<serde_json::Value> = sqlx::query_scalar(
                 r#"SELECT to_jsonb(t) FROM (
-                        SELECT client_name, logo_uri, client_uri, policy_uri, tos_uri
+                        SELECT client_name, logo_uri, client_uri, policy_uri, tos_uri,
+                               allow_signup
                           FROM oauth_clients
                          WHERE client_id = $1
                    ) t"#,
@@ -1292,6 +1352,7 @@ pub async fn client_display(
         client_uri: None,
         policy_uri: None,
         tos_uri: None,
+        allow_signup: None,
     }))
 }
 

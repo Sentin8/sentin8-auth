@@ -2203,3 +2203,263 @@ async fn mfa_pending_session_cannot_approve_device_until_totp_consumed() {
     let decided: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(decided["status"], "approved");
 }
+
+/// Sign-up is a per-client policy: a client registered with
+/// `allow_signup = false` (the employee-app posture) refuses a
+/// self-registration that names it, and the client's display metadata
+/// carries the flag so the hosted UI can hide the door.
+#[tokio::test]
+async fn sign_up_refused_for_client_without_signup() {
+    let Some((app, _pool)) = spawn_server().await else {
+        return;
+    };
+
+    let dcr_body = serde_json::json!({
+        "client_name": format!("test-no-signup-{}", uuid::Uuid::new_v4().simple()),
+        "redirect_uris": ["https://staff.example.com/auth/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "scope": "openid profile email",
+        "application_type": "web",
+        "allow_signup": false,
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&dcr_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        json["allow_signup"], false,
+        "the registration echoes the flag"
+    );
+    let client_id = json["client_id"].as_str().unwrap().to_string();
+
+    // The display metadata carries the flag so the hosted UI hides Sign up.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!(
+                    "/v1/auth/client/display?client_id={}",
+                    urlencode(&client_id)
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let display: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(display["allow_signup"], false);
+
+    // A sign-up naming that client is refused - the hidden link is not the
+    // only guard.
+    let email = format!(
+        "signup_denied_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
+    let signup_body = serde_json::json!({
+        "email": email,
+        "password": "test_password_123",
+        "client_id": client_id,
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/sign-up")
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", unique_ip())
+                .body(Body::from(serde_json::to_vec(&signup_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "a client that does not admit sign-up must refuse the self-registration"
+    );
+}
+
+/// A client registered with `allow_signup` absent keeps the historical
+/// behaviour: self-registration naming it is allowed.
+#[tokio::test]
+async fn sign_up_allowed_for_default_client() {
+    let Some((app, _pool)) = spawn_server().await else {
+        return;
+    };
+
+    let dcr_body = serde_json::json!({
+        "client_name": format!("test-signup-default-{}", uuid::Uuid::new_v4().simple()),
+        "redirect_uris": ["https://customer.example.com/auth/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "scope": "openid profile email",
+        "application_type": "web",
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&dcr_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["allow_signup"], true);
+    let client_id = json["client_id"].as_str().unwrap().to_string();
+
+    let email = format!(
+        "signup_allowed_{}@test.local.sentin8.dev",
+        uuid::Uuid::new_v4().simple()
+    );
+    let signup_body = serde_json::json!({
+        "email": email,
+        "password": "test_password_123",
+        "first_name": "Test",
+        "last_name": "User",
+        "client_id": client_id,
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/sign-up")
+                .header("content-type", "application/json")
+                .header("x-forwarded-for", unique_ip())
+                .body(Body::from(serde_json::to_vec(&signup_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::CREATED,
+        "a default client still admits self-registration"
+    );
+}
+
+/// The hosted sign-up door is refused at /oauth/authorize for a client that
+/// does not admit self-registration: `?screen_hint=signup` answers 403 with
+/// the unavailable notice instead of redirecting to the sign-up page.
+#[tokio::test]
+async fn authorize_screen_hint_signup_refused_for_client_without_signup() {
+    let Some((app, _pool)) = spawn_server().await else {
+        return;
+    };
+
+    let dcr_body = serde_json::json!({
+        "client_name": format!("test-staff-authorize-{}", uuid::Uuid::new_v4().simple()),
+        "redirect_uris": ["https://staff.example.com/auth/callback"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "scope": "openid profile email",
+        "application_type": "web",
+        "allow_signup": false,
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&dcr_body).unwrap()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let client_id = json["client_id"].as_str().unwrap().to_string();
+
+    // PAR first when the env profile requires it; either way the authorize
+    // step carries `screen_hint=signup`.
+    let form_body = format!(
+        "response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&code_challenge={}&code_challenge_method=S256",
+        urlencode(&client_id),
+        urlencode("https://staff.example.com/auth/callback"),
+        urlencode("openid profile email"),
+        urlencode("test-state-staff"),
+        urlencode("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+    );
+    let par_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/par")
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(Body::from(form_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let par_body = axum::body::to_bytes(par_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let par_json: serde_json::Value = serde_json::from_slice(&par_body).unwrap();
+    let request_uri = par_json["request_uri"].as_str().unwrap().to_string();
+
+    let auth_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!(
+                    "/oauth/authorize?client_id={}&request_uri={}&screen_hint=signup",
+                    urlencode(&client_id),
+                    urlencode(&request_uri)
+                ))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        auth_resp.status(),
+        StatusCode::FORBIDDEN,
+        "screen_hint=signup must be refused for a client that does not admit sign-up"
+    );
+    let notice = axum::body::to_bytes(auth_resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let notice = String::from_utf8_lossy(&notice);
+    assert!(
+        notice.contains("Sign-up is not available"),
+        "the refusal renders the unavailable notice: {notice}"
+    );
+}

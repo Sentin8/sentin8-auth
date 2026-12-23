@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n               client_id, client_id_issued_at, client_secret_expires_at,\n               client_name, redirect_uris, grant_types, response_types,\n               token_endpoint_auth_method, scopes,\n               software_id, software_statement,\n               logo_uri, client_uri, policy_uri, tos_uri, contacts,\n               jwks_uri, jwks, sector_identifier_uri, application_type,\n               registration_access_token_hash, consent_required,\n               initiate_login_uri, backchannel_logout_uri,\n               backchannel_logout_session_required,\n               frontchannel_logout_uri, frontchannel_logout_session_required\n           FROM oauth_clients\n           WHERE client_id = $1 AND dcr_protected = true",
+  "query": "SELECT\n               client_id, client_id_issued_at, client_secret_expires_at,\n               client_name, redirect_uris, grant_types, response_types,\n               token_endpoint_auth_method, scopes,\n               software_id, software_statement,\n               logo_uri, client_uri, policy_uri, tos_uri, contacts,\n               jwks_uri, jwks, sector_identifier_uri, application_type,\n               registration_access_token_hash, consent_required, allow_signup,\n               initiate_login_uri, backchannel_logout_uri,\n               backchannel_logout_session_required,\n               frontchannel_logout_uri, frontchannel_logout_session_required\n           FROM oauth_clients\n           WHERE client_id = $1 AND dcr_protected = true",
   "describe": {
     "columns": [
       {
@@ -115,26 +115,31 @@
       },
       {
         "ordinal": 22,
+        "name": "allow_signup",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 23,
         "name": "initiate_login_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "backchannel_logout_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "backchannel_logout_session_required",
         "type_info": "Bool"
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "frontchannel_logout_uri",
         "type_info": "Text"
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "frontchannel_logout_session_required",
         "type_info": "Bool"
       }
@@ -167,6 +172,7 @@
       false,
       true,
       false,
+      false,
       true,
       true,
       false,
@@ -174,5 +180,5 @@
       false
     ]
   },
-  "hash": "045fd3086bee459083f003939e38b656d66222cf02fa8cd2e2b5eb1f988596f2"
+  "hash": "8d5c75f9e933d5c65f5bae79084da3d40e177bd057dea8d2eb89b54db53d2d80"
 }

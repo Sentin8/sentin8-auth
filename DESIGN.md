@@ -318,6 +318,7 @@ erDiagram
         string tls_client_auth_subject_dn "RFC 8705 §2"
         string self_signed_tls_client_auth_thumbprint "RFC 8705 §2.3"
         bool consent_required
+        bool allow_signup "mirrors the instance's signup policy"
         bool dpop_exempt
     }
     MFA_FACTORS {
@@ -437,6 +438,30 @@ session). On token issuance both keys are deleted (single-use).
   admin on a fresh install.
 
 ## 4. API Surface
+
+### Sign-up policy (per client, not global)
+
+Whether a user may self-register is a property of the APP they are signing
+up for, not of the Auth server. An employee app (a staff console, a teller
+terminal) has its people provisioned by the organisation and granted the
+instance role - it has no self-service door. That policy is the instance's
+`allow_signup` (`sys.app_instances`, Sentin8:App's record), mirrored onto
+the OAuth client at DCR (`RegisterRequest.allow_signup`, echoed by
+`GET /v1/auth/client/display` and updated through
+`POST /v1/admin/provision/client_signup`).
+
+Three surfaces enforce it, so a hidden link is never the only guard:
+
+1. `GET /oauth/authorize` with `screen_hint=signup` against a client whose
+   `allow_signup` is false answers `403` with the terminal error page - the
+   hosted sign-up page is never reached.
+2. `POST /v1/sign-up` carrying that client's `client_id` answers `403`: a
+   direct POST cannot bypass the hidden link.
+3. The hosted UI (`sentin8-auth-ui`) renders no Sign up link and no sign-up
+   form when the client's display metadata says `allow_signup = false`.
+
+Absent metadata (unknown client, a client-less platform sign-in) defaults to
+true - the policy can only close a door the instance explicitly shut.
 
 The complete route inventory with per-family spec anchors lives in §10.
 In brief:

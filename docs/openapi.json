@@ -5458,6 +5458,39 @@
         ]
       }
     },
+    "/v1/admin/provision/client_signup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`POST /v1/admin/provision/client_signup` - set a DCR client's signup policy.",
+        "description": "@param state - Auth state.\n@param headers - Caller headers, bearer or mTLS.\n@param req - Client id, env, and the signup policy.\n@returns The policy now stored, so the caller can confirm rather than assume.",
+        "operationId": "provision.client_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionClientSignupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The signup policy now stored for the client"
+          },
+          "403": {
+            "description": "Missing provisioning scope, or the client is not in the caller's env"
+          }
+        },
+        "security": [
+          {
+            "sentin8:auth:admin:write": []
+          }
+        ]
+      }
+    },
     "/v1/admin/provision/group": {
       "post": {
         "tags": [
@@ -10413,6 +10446,13 @@
         "type": "object",
         "description": "The DCR client display metadata (`GET /v1/auth/client/display`) -\nthe OIDC Dynamic Client Registration display fields (RFC 7591\n\u00a72.1: `logo_uri`/`policy_uri`/`tos_uri` are \"SHOULD be displayed to\nthe End-User\" by the OP) the hosted sign-in UI renders so the\nend-user sees the REQUESTING client's identity (the suite's\noidcc-registration-logo-uri / -policy-uri / -tos-uri modules).",
         "properties": {
+          "allow_signup": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the client's users may self-register. False is the\nemployee-app posture: the hosted UI renders no Sign up link and a\nsign-up naming this client is refused. Absent = not registered\n(unknown client), which the UI treats as true."
+          },
           "client_name": {
             "type": [
               "string",
@@ -14270,6 +14310,30 @@
           }
         }
       },
+      "ProvisionClientSignupRequest": {
+        "type": "object",
+        "description": "`POST /v1/admin/provision/client_signup` - set a DCR client's signup policy.\n\nThe client's `allow_signup` mirrors the owning app instance's\n`allow_signup` (`sys.app_instances`). The instance is App's record and the\nclient is Auth's, so App syncs the policy here at install (through DCR\nmetadata) and again on reconcile, the same way it syncs the scope set.\n\nScoped like `client_scopes`: the caller must be provisioning AND the client\nmust already exist in the env the caller is provisioning into.\nRequest body for provisionclientsignup.",
+        "required": [
+          "env_id",
+          "client_id",
+          "allow_signup"
+        ],
+        "properties": {
+          "allow_signup": {
+            "type": "boolean",
+            "description": "Whether this client's users may self-register."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "The DCR client id whose signup policy is being set."
+          },
+          "env_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "env identifier."
+          }
+        }
+      },
       "ProvisionGroupMemberRequest": {
         "type": "object",
         "description": "`POST /v1/admin/provision/group_member` - add a user to a group\n(idempotent; returns the post-state membership count - 0 when the group\nis absent, which the caller treats as an error, fail-closed).\nRequest body for provisiongroupmember.",
@@ -14515,6 +14579,10 @@
         "type": "object",
         "description": "Client metadata sent by the registrant (RFC 7591 ).\nRequest body for register.",
         "properties": {
+          "allow_signup": {
+            "type": "boolean",
+            "description": "Whether this client's users may self-register. False is the\nemployee-app posture (the organisation provisions its people); the\nhosted UI renders no sign-up door and a sign-up naming this client\nis refused. Absent = true (the historical behaviour).\nThe allow signup flag."
+          },
           "application_type": {
             "type": [
               "string",
@@ -14742,9 +14810,14 @@
           "token_endpoint_auth_method",
           "scope",
           "application_type",
-          "consent_required"
+          "consent_required",
+          "allow_signup"
         ],
         "properties": {
+          "allow_signup": {
+            "type": "boolean",
+            "description": "Whether this client's users may self-register."
+          },
           "application_type": {
             "type": "string",
             "description": "The application type."
@@ -16647,6 +16720,13 @@
           "password"
         ],
         "properties": {
+          "client_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The OAuth client the hosted UI is signing up for (the authorize\nrequest's `client_id`). When present the client's signup policy is\nenforced: an employee-app client (`allow_signup = false`) refuses a\nself-registration. Absent (the CLI, older UI builds) keeps the\nhistorical behaviour."
+          },
           "email": {
             "type": "string",
             "description": "The email."
@@ -17032,6 +17112,13 @@
         "type": "object",
         "description": "Update request (RFC 7592 ) - same shape as RegisterRequest but all\nfields are optional since the client may only update a subset.\nRequest body for update.",
         "properties": {
+          "allow_signup": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether this client's users may self-register (COALESCE onto the\nexisting value per RFC 7592)."
+          },
           "backchannel_logout_session_required": {
             "type": [
               "boolean",

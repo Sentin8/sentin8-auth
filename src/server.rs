@@ -608,6 +608,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::provision::provision_client_scopes),
         )
         .route(
+            "/v1/admin/provision/client_signup",
+            post(crate::provision::provision_client_signup),
+        )
+        .route(
             "/v1/admin/provision/group_role",
             post(crate::provision::provision_group_role),
         )

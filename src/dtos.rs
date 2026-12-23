@@ -81,6 +81,12 @@ pub struct ClientDisplayResponse {
     /// `tos_uri`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tos_uri: Option<String>,
+    /// Whether the client's users may self-register. False is the
+    /// employee-app posture: the hosted UI renders no Sign up link and a
+    /// sign-up naming this client is refused. Absent = not registered
+    /// (unknown client), which the UI treats as true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_signup: Option<bool>,
 }
 
 /// A created app password (`POST /v1/me/app-passwords`); the raw
