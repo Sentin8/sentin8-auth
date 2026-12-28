@@ -187,7 +187,7 @@ pub async fn emit_identity_invalidation_tx(
 }
 
 /// Insert a notification into auth's LOCAL `post_outbox` for the post
-/// pusher to deliver (DBX / DBX-POST-3): the pusher drains it to
+/// pusher to deliver (DBX): the pusher drains it to
 /// Sentin8:Post's `POST /v1/send` (M2M, `sentin8:post:write`). Used for
 /// welcome emails, password reset notifications, MFA enrollment alerts.
 /// Best-effort: logs a warning on failure, never returns an error.

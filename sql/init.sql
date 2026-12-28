@@ -532,7 +532,7 @@ CREATE TABLE IF NOT EXISTS auth.oauth_clients (
     -- the cert-constrained happy path and this posture - only the
     -- registration resolves it.
     dpop_bound BOOLEAN NOT NULL DEFAULT false,
-    -- The registered sender-constraint posture (OC-38, FAPI2-SP 5.3.2.1-6 /
+    -- The registered sender-constraint posture (FAPI2-SP 5.3.2.1-6 /
     -- FAPI1-ADV Part 2 5.2.2-5/6): which credential constrains this
     -- client's tokens. 'dpop' = DPoP proofs (RFC 9449); 'mtls' = the client
     -- certificate (RFC 8705); 'any' = the AS chooses per request. The
@@ -700,8 +700,8 @@ CREATE POLICY auth_api_keys_delete_policy ON auth.api_keys
 -- (directly via auth.user_roles, or transitively via a Group). Roles may be
 -- nested so that a parent Role inherits the scopes of its child Roles.
 -- ── M2M DCR credentials store (auth-internal workloads only) ─────────────
--- RETIRED for other services' workloads (auth design §4.3c target state,
--- SBI-AUTH-3): credential material lives WITH the workload (its credential
+-- RETIRED for other services' workloads (auth design §4.3c target state):
+-- credential material lives WITH the workload (its credential
 -- cache + Sentin8:Secrets), never in an auth-side table. Auth keeps this
 -- table only for its OWN in-process workloads' historical rows; the schema
 -- is CREATE-only (new platform, no migration).
@@ -725,7 +725,7 @@ CREATE TABLE IF NOT EXISTS auth.m2m_dcr_credentials (
 -- (bff, log-agent, etc.) using the platform DB role, not
 -- tenant-scoped queries.
 
--- ── M2M DCR scope grants (SEC-AUTH-1, auth design §4.3c target state) ──
+-- ── M2M DCR scope grants (auth design §4.3c target state) ──
 -- Certificate-bound DCR: a `client_credentials`-only registration is
 -- accepted only when the TLS handshake carries an Acme-signed client
 -- certificate whose subject `CN` equals the row's `service_name` and whose
@@ -754,10 +754,10 @@ CREATE TABLE IF NOT EXISTS auth.m2m_scope_grants (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Platform workload grants: PROVISIONED DYNAMICALLY (SBI-AUTH-1,
+-- Platform workload grants: PROVISIONED DYNAMICALLY (
 -- architecture-principles §4.7 "DCR is dynamic"). Every platform service
 -- declares its own `m2m_grants` via `--print-registration --section=m2m_grants`
--- (SBI-AUTH-2, self-registration §3.11) and `vertical enroll` upserts the
+-- (self-registration §3.11) and `vertical enroll` upserts the
 -- rows into auth.m2m_scope_grants keyed by service_name exactly like
 -- verticals'. Auth's SQL must contain ZERO rows naming other services. Do
 -- NOT re-add rows here - add the service's `m2m_grants` registration instead.
@@ -1313,7 +1313,7 @@ CREATE TABLE IF NOT EXISTS auth.security_profiles (
     require_mtls    BOOLEAN NOT NULL DEFAULT false,    -- Mutual Sentin8:TLS for token endpoint
     require_jarm    BOOLEAN NOT NULL DEFAULT false,    -- JWT-Secured Authorization Response Mode
     require_dpop    BOOLEAN NOT NULL DEFAULT false,    -- Demonstrating Proof-of-Possession (LEGACY env blanket: the per-client sender_constrain registration is the live gate - this flag stays for the admin UI compat)
-    -- PKCE mandate (OC-38, FAPI1-ADV Part 2 5.2.2-18): PKCE rides the PAR
+    -- PKCE mandate (FAPI1-ADV Part 2 5.2.2-18): PKCE rides the PAR
     -- transport in FAPI1 (the by-value JAR cells legitimately omit it) but
     -- is unconditional in FAPI2 - the flag NO LONGER piggybacks require_par.
     require_pkce    BOOLEAN NOT NULL DEFAULT false,    -- PKCE code_challenge S256 required
@@ -1334,7 +1334,7 @@ CREATE TABLE IF NOT EXISTS auth.security_profiles (
     -- in `jwks::resolve_signing_family`, so a stored literal can never
     -- contradict the mode; `MLDSA65` is NOT a default - a classical fleet
     -- must advertise RS256 or every standard OIDC relying party fails
-    -- id_token verification (AUTHSEED-1).
+    -- id_token verification.
     signing_alg     TEXT NOT NULL DEFAULT ''
                      CHECK (signing_alg IN ('', 'MLDSA65', 'RS256', 'ES256')),
     -- Attestation-based client authentication (draft-ietf-oauth-
@@ -1380,7 +1380,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_security_profiles_unique
 -- carry no family literal, so the fleet signs with whatever
 -- SENTIN8_TLS_PQ_MODE resolves to. Pinning 'MLDSA65' here made a
 -- `classical` deployment advertise ML-DSA id_tokens and ML-DSA-only JWKS,
--- which no standard OIDC relying party can verify (AUTHSEED-1). A tenant
+-- which no standard OIDC relying party can verify. A tenant
 -- that needs a specific family pins it on its own env-scoped row.
 INSERT INTO auth.security_profiles (scope, profile, require_par, require_mtls, require_jarm, require_dpop, require_iss, max_token_lifetime, refresh_rotation, signing_alg)
 VALUES ('platform', 'fapi_2', true, false, true, true, true, 900, true, '')
@@ -2329,16 +2329,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     auth.webhook_attempts, auth.role_nesting, auth.signing_keys
     TO sentin8_auth_service;
 
--- Cross-service grants - RETIRED (SBI-SYS-3 / SBI, architecture-principles
+-- Cross-service grants - RETIRED (SBI, architecture-principles
 -- §6.6a): sys and app provision membership rows through AUTH's provisioning
--- API (`/v1/admin/provision/*`, SBI-AUTH-6) with their M2M
+-- API (`/v1/admin/provision/*`) with their M2M
 -- `sentin8:auth:admin:write` clients - no direct INSERTs into auth.* from
 -- any other service. Auth's tables are read/written by `sentin8_auth_service`
 -- only (plus the dash/CLI admin surface under Shield).
 
--- M2M DCR credential storage - AUTH-PRIVATE (SBI-AUTH-4, architecture-
+-- M2M DCR credential storage - AUTH-PRIVATE (architecture-
 -- principles §6.6a): credentials persist via the secrets client now
--- (SBI-AUTH-3 - `dcr/{service_name}/{auth_base}` + local file cache);
+-- (`dcr/{service_name}/{auth_base}` + local file cache);
 -- the table is retained only for auth's OWN workloads. The former
 -- cross-service GRANT block is retired; only `sentin8_auth_service` (the
 -- implicit owner via the service's own DSN) touches it.
@@ -2877,7 +2877,7 @@ CREATE POLICY audit_journal_dml ON auth.audit_journal
     USING (sentin8_context_initialized() AND env_id = sentin8_current_env_id())
     WITH CHECK (sentin8_context_initialized() AND env_id = sentin8_current_env_id());
 
--- ── Local post_outbox (DBX-POST-3) ────────────────────────────────────────
+-- ── Local post_outbox ────────────────────────────────────────
 -- Queue for Sentin8:Post notifications (welcome emails, resets, MFA alerts).
 -- The auth post pusher drains it to POST post /v1/send (M2M,
 -- sentin8:post:write) - no direct post.inbox writes.

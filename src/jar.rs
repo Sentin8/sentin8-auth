@@ -183,7 +183,7 @@ pub fn validate_jar_claims(claims: &JarClaims, issuer: &str) -> Result<(), Strin
         // EnsureInvalidRequestObjectError (invalid_request_object) - a
         // bare message reaches the by-value Err arm's DEFAULT mapping
         // which codes it invalid_request and the module fails
-        // 'error field has unexpected value' (battery-11, F1BADAUD-1).
+        // 'error field has unexpected value' (battery-11).
         if !aud.split_whitespace().any(|a| a == issuer) {
             return Err("invalid_request_object: JAR aud must equal the AS issuer".into());
         }

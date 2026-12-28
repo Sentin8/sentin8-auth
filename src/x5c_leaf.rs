@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright Hamid Jahanzad <Hamid@Jahanzad.com>
 // SPDX-License-Identifier: Apache-2.0
 
-//! The x5c leaf helpers for the leaf-matched signer (HAIP-X5C-1): the
+//! The x5c leaf helpers for the leaf-matched signer the
 //! leaf certificate's EC public point in the `ec_pk_b64` comparison
 //! form, shared by the credential and status-list mints.
 

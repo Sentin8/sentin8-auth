@@ -204,7 +204,7 @@ pub struct AuthenticatedClient {
     /// The dpop bound.
     pub dpop_bound: bool,
     /// The registered sender-constraint posture (oauth_clients.sender_constrain,
-    /// OC-38, FAPI2-SP 5.3.2.1-6 / FAPI1-ADV Part 2 5.2.2-5/6): 'dpop' =
+    ///, FAPI2-SP 5.3.2.1-6 / FAPI1-ADV Part 2 5.2.2-5/6): 'dpop' =
     /// DPoP proofs, 'mtls' = the client certificate, 'any' = the AS chooses.
     /// The per-client posture is the ONLY wire-consistent discriminator for
     /// the sender-constraining credential (the suite's sender_constrain axis
@@ -1671,7 +1671,7 @@ pub async fn discovery(
             // mintable end-to-end by the credential endpoint, and a
             // scope the suite requests MUST be advertised or
             // `CheckDiscEndpointScopesSupportedContainsRequestedScopes`
-            // raises RFC8414-2/OIDCD-3 (it did, for `eudi.pid.mdoc.1`).
+            // raises / (it did, for `eudi.pid.mdoc.1`).
             "eudi.pid.mdoc.1".into(),
             "mdl.mdoc.1".into(),
             "openid.example.cert.1".into(),
@@ -1912,7 +1912,7 @@ pub struct SecurityProfile {
     pub require_jwt_introspection: bool,
     /// The require iss.
     pub require_iss: bool,
-    /// PKCE mandate (OC-38, FAPI1-ADV Part 2 5.2.2-18): PKCE rides the
+    /// PKCE mandate (FAPI1-ADV Part 2 5.2.2-18): PKCE rides the
     /// PAR transport in FAPI1 (the by-value JAR cells legitimately omit
     /// it - the spec's NOTE says PKCE is not required outside PAR "to be
     /// backwards compatible with earlier drafts") but is unconditional
@@ -2037,8 +2037,8 @@ async fn resolve_security_profile_inner(
         }
     };
     if let Some(eid) = env_id {
-        // Context helper lives in `public` (platform.sql,
-        // RLS-FNSCHEMA-1) - schema-qualifying it as `sentin8.` resolves
+        // Context helper lives in `public` (platform.sql)
+        // - schema-qualifying it as `sentin8.` resolves
         // against the *sentin8 schema* and fails (function does not exist).
         // Unqualified resolves via the role's search_path like every other
         // caller.
@@ -2138,7 +2138,7 @@ async fn fetch_profile_row(
         require_jwt_introspection: r.require_jwt_introspection,
         require_iss: r.require_iss,
         signing_alg: r.signing_alg,
-        // OC-38: the REAL column (FAPI2 mandates, FAPI1 rides PAR only -
+        // the REAL column (FAPI2 mandates, FAPI1 rides PAR only -
         // Part 2 5.2.2-18); no longer derived from require_par.
         require_pkce: r.require_pkce,
         allow_client_attestation: r.allow_client_attestation,
@@ -2172,7 +2172,7 @@ pub struct SecurityProfileResponse {
     pub require_jarm: bool,
     /// The require DPoP.
     pub require_dpop: bool,
-    /// PKCE mandate (OC-38, FAPI1-ADV Part 2 5.2.2-18): rides the PAR
+    /// PKCE mandate (FAPI1-ADV Part 2 5.2.2-18): rides the PAR
     /// transport in FAPI1, unconditional in FAPI2.
     /// The require pkce.
     pub require_pkce: bool,
@@ -2229,7 +2229,7 @@ pub struct UpdateSecurityProfileRequest {
     #[serde(default)]
     /// The require DPoP.
     pub require_dpop: Option<bool>,
-    /// PKCE mandate (OC-38): FAPI1 rides PAR only (Part 2 §5.2.2-18),
+    /// PKCE mandate FAPI1 rides PAR only (Part 2 §5.2.2-18),
     /// FAPI2 mandates it - the REAL column, no longer require_par's mirror.
     #[serde(default)]
     /// The require pkce.
@@ -2431,7 +2431,7 @@ pub async fn put_security_profile_api(
         ));
     }
 
-    // SEC- / RLS-FNSCHEMA-1 - the security_profiles table is
+    // SEC- / - the security_profiles table is
     // FORCE-RLS'd: env/org rows are only writable with the caller's env
     // in `app.env_id`. Run the read-merge + upsert inside ONE
     // transaction with `sentin8_set_tenant_context` applied first -
@@ -3126,7 +3126,7 @@ pub async fn pushed_authorization_request(
     // "if the pushed authorization request is used, the request MUST
     // contain a code_challenge" - independent of the general
     // require_pkce column (the by-value transports carry no challenge
-    // under the same profile, the exact split OC-38 encodes). The
+    // under the same profile, the exact split encodes). The
     // challenge may ride the FORM fields OR the signed request object
     // (the suite's happy flow pushes the whole request inside the JAR -
     // the effective challenge is the union, the same overlay semantics
@@ -4100,7 +4100,7 @@ pub async fn authorize(
                         params.state = state;
                     }
                 }
-                // The response-mode recovery (F1JARMERR-1's second
+                // The response-mode recovery (its second
                 // half): a JAR flow's `response_mode=jwt` rides INSIDE
                 // the object (the Ok arm overlays it at the site above
                 // - on reject that overlay never runs). The deferred
@@ -4109,8 +4109,8 @@ pub async fn authorize(
                 // back to the plain query redirect and the suite's
                 // ExtractJARMFromURLQuery finds no `response` param.
                 // Same unverified decode trust level as the state echo.
-                // The missing-redirect_uri page redirect (battery-11,
-                // F1REDIRPAGE-1): a by-value object that OMITS
+                // The missing-redirect_uri page redirect (battery-11):
+                // a by-value object that OMITS
                 // redirect_uri (jar.rs's "JAR redirect_uri is required"
                 // reject) leaves params.redirect_uri EMPTY here - the
                 // single-registration adoption below must NOT fill it,
@@ -4211,7 +4211,7 @@ pub async fn authorize(
     if pkce_method_invalid {
         deferred_pkce_reject = Some("code_challenge_method must be S256".to_string());
     }
-    // The by-value JAR scope mandate (battery-11, F1SCOPE-1): the
+    // The by-value JAR scope mandate (battery-11): the
     // PAR push rejects a scope-less object at /oauth/par (FAPI1-ADV
     // 7.1 - the request object MUST carry scope; the without-scope
     // module), but the BY-VALUE authorize path accepted the same
@@ -4325,7 +4325,7 @@ pub async fn authorize(
     // downstream validation error redirects there). Zero or multiple
     // registrations stay the inline 400 - the target would be an
     // assumption. A by-value JAR object that omitted redirect_uri
-    // (F1REDIRPAGE-1's sentinel) is EXEMPT: the object IS the request,
+    // (its sentinel) is EXEMPT: the object IS the request,
     // the AS cannot redirect anywhere safe (FAPI1-BASE-5.2.2-9), and
     // the suite's ExpectRedirectUriMissingErrorPage module demands the
     // page - the sentinel falls through to the registered check as
@@ -4431,7 +4431,7 @@ pub async fn authorize(
             }
         }
         // The FRAGMENT channel for token-returning response types
-        // (OC-34, the FAPI1 hybrid family): `code id_token`/implicit
+        // (the FAPI1 hybrid family): `code id_token`/implicit
         // responses - errors included - ride the URL FRAGMENT
         // (OAuth Response Modes §2.1; the suite's
         // ensure-authorization-request-without-request-object-fails
@@ -4476,7 +4476,7 @@ pub async fn authorize(
             }
         }
         // The FRAGMENT channel for token-returning response types
-        // (OC-34, OAuth Response Modes §2.1 - the request_uri-negative
+        // (OAuth Response Modes §2.1 - the request_uri-negative
         // family shares the hybrid family's channel rule: the suite's
         // par-attempt-reuse-request_uri reads RejectErrorInUrlQuery
         // under FAPI1-ADV-5.2.2-1 with response_type=code id_token).
@@ -4520,7 +4520,7 @@ pub async fn authorize(
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
-        // JARM wraps the reject (battery-11, F1JARMERR-1): the
+        // JARM wraps the reject (battery-11): the
         // by_value/jarm variant rides response_mode=jwt, and the suite's
         // ExtractJARMFromURLQuery reads the callback's `response=`
         // param for the ERROR JWT too - JARM-2.2 defines the error
@@ -4547,7 +4547,7 @@ pub async fn authorize(
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
-        // OAuth Response Modes 2.1 (OC-34 class): token-returning
+        // OAuth Response Modes 2.1 (class): token-returning
         // response types receive the reject in the FRAGMENT.
         let fragment_channel = params
             .response_type
@@ -4667,7 +4667,7 @@ pub async fn authorize(
                 return (StatusCode::FOUND, [("location", url)]).into_response();
             }
         }
-        // OAuth Response Modes 2.1 (OC-34 class): the PKCE reject rides
+        // OAuth Response Modes 2.1 (class): the PKCE reject rides
         // the FRAGMENT for token-returning response types.
         let fragment_channel = params
             .response_type
@@ -6268,7 +6268,7 @@ pub async fn token(
     }
 
     // The registration-scoped mtls sender-constraint gate (auth DESIGN
-    // 9a.22 - the OC-38 cell table's symmetric row): a sender_constrain=mtls
+    // 9a.22 - the cell table's symmetric row): a sender_constrain=mtls
     // registration names the client
     // CERTIFICATE as the sender-constraining credential (FAPI2-SP
     // 5.3.2.1-6 - the registration is the per-deployment choice). The
@@ -7130,7 +7130,7 @@ async fn handle_code_exchange(
             Some(&client.client_id),
         );
         // The refresh-token binding is deliberately DIFFERENT from the
-        // access token's (RFC 9449 OC-33 revised against the spec text):
+        // access token's (RFC 9449 revised against the spec text):
         // §5 binds the ACCESS token's cnf.jkt - the resource-surface
         // proof (§7.1) must then come from that key. The refresh GRANT
         // (§7) only demands A valid DPoP proof on the request - the
@@ -7310,7 +7310,7 @@ async fn handle_refresh(
         .and_then(|k| k.as_str())
         .map(str::to_string);
     if let Some(bound) = bound_jkt {
-        // RFC 9449 §7 (OC-33 revised against the spec text): the
+        // RFC 9449 §7 (revised against the spec text): the
         // refresh GRANT demands A valid DPoP proof on the request -
         // present-but-fresh-key is legitimate (the new proof's key
         // rebinds the minted access token; the wallet may rotate
@@ -10549,7 +10549,7 @@ async fn verify_jar_request(
     // by-value Err arm's DEFAULT maps a bare message to invalid_request,
     // so any object-family reject the suite expects as
     // invalid_request_object carries the explicit head (battery-11,
-    // F1BADAUD-1: bad-aud delivered invalid_request and the module died
+    // bad-aud delivered invalid_request and the module died
     // 'error field has unexpected value').
     if flags.forbid_jar_alg_none && header_alg.as_deref() == Some("RS256") {
         return Err(
@@ -10592,7 +10592,7 @@ async fn verify_jar_request(
         // Ensure{,PAR}InvalidRequestObjectError (getExpectedError =
         // invalid_request_object) - the by-value Err arm's DEFAULT maps
         // a bare message to invalid_request and the modules fail
-        // 'error field has unexpected value' (battery-11, F1EXPOBJ-1).
+        // 'error field has unexpected value' (battery-11).
         // RFC 7519 4.1.4: an exp in the PAST is an UNVERIFIABLE object;
         // an exp over 60 minutes in the future is over the FAPI mandate
         // window - both are invalid_request_object rejects.

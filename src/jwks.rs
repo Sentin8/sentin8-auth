@@ -14,7 +14,7 @@
 //! |-------------|-------------------|------------|-----------------------------|
 //! | `exclusive` | ML-DSA-65 | `MLDSA65` | Default - post-quantum |
 //! | `hybrid` | ML-DSA-65 | `MLDSA65` | PQ-preferred |
-//! | `classical` | RS256 (RSA-2048) | `RS256` | Emergency rollback |
+//! | `classical` | RS256 | `RS256` | Emergency rollback |
 //!
 //! JWT signing for ML-DSA-65 is done manually (the `jsonwebtoken` crate does
 //! not support ML-DSA). RS256 signing uses `jsonwebtoken` as before.
@@ -319,7 +319,7 @@ pub struct SigningKeys {
 
 impl SigningKeys {
     /// Does any persisted key bind the EC public point a leaf certificate
-    /// wraps (`ec_pk_b64 == point`, the HAIP-X5C-1 leaf-match)? Callers
+    /// wraps (`ec_pk_b64 == point`, the leaf-match)? Callers
     /// attach an x5c chain to a minted JWS only when this answers true -
     /// a chain whose signer is not a persisted key cannot be signed.
     pub fn binds_leaf_point(&self, point: &str) -> bool {
@@ -475,7 +475,7 @@ impl SigningKeys {
                 ec_cert_der_b64: pem_str_to_self_cert_b64(&pem, &cert_kid),
             })
         } else {
-            // Classical mode - generate RSA-2048 keypair.
+            // Classical mode - generate keypair.
             use rsa::pkcs8::EncodePrivateKey;
             use rsa::traits::PublicKeyParts;
             let mut rng = rand::thread_rng();
@@ -927,7 +927,7 @@ impl SigningKeys {
         // `ValidateStatusListTokenX5cCertificateChain` requires the x5c
         // chain. RFC 7515 permits coexisting header members.
         //
-        // HAIP-X5C-1 (the leaf-matched signer): when the profile chain
+        // (the leaf-matched signer): when the profile chain
         // is present, the SIGNER is the key the chain's leaf certificate
         // binds - resolved by matching the leaf's EC public point
         // against the PERSISTED key set, never the currently-ACTIVE key
@@ -1134,7 +1134,7 @@ impl SigningKeys {
     /// `x5c: [<DER cert std-base64>]` of the signing key's
     /// self-issued certificate and NO `jwk` member.
     ///
-    /// (HAIP-X5C-1) When the chain comes from the environment's
+    /// When the chain comes from the environment's
     /// issuance profile (`chain_override`), the SIGNER is the key the
     /// chain's leaf certificate is BOUND to - resolved by matching the
     /// leaf's EC public point against the persisted key set - NOT
@@ -1842,7 +1842,7 @@ impl SigningKeys {
     }
 
     /// Every persisted ES256 private PEM (the mdoc DS resolution - the
-    /// x5c leaf-matched key search, DESIGN §9a.29 / HAIP-X5C-1).
+    /// x5c leaf-matched key search, DESIGN §9a.29).
     pub fn es256_pems(&self) -> Vec<String> {
         self.all
             .iter()
@@ -1911,7 +1911,7 @@ mod tests {
 
     #[test]
     fn leaf_ec_point_b64_spki_bit_string_marker() {
-        // HAIP-X5C-1 regression: the leaf's EC point rides the SPKI
+        // regression: the leaf's EC point rides the SPKI
         // BIT STRING (03 42 00 <04||x||y>) - the scanner must key on
         // the BIT STRING tag 0x03, not 0x04 (the OCTET STRING form is
         // accepted as a fallback). A real P-256 self-signed cert round
@@ -2049,7 +2049,7 @@ mod tests {
         assert!(keys.sign_value_alg(&mk_claims(), "HS256").is_err());
     }
 
-    // AUTHSEED-1 - the stored family is an OVERRIDE, never a mode
+    // - the stored family is an OVERRIDE, never a mode
     // contradiction. `''` must always mean "use the deployment mode", and
     // an explicit family must always win.
     #[test]
@@ -2058,7 +2058,7 @@ mod tests {
         assert_eq!(resolve_signing_family("MLDSA65"), "MLDSA65");
         assert_eq!(resolve_signing_family("ES256"), "ES256");
         // The empty family follows the process mode - never a hardcoded
-        // PQ default (the AUTHSEED-1 defect: a classical fleet advertised
+        // PQ default (the defect: a classical fleet advertised
         // and minted ML-DSA, which no standard OIDC RP can verify).
         assert_eq!(resolve_signing_family(""), active_signing_alg());
     }
@@ -2070,7 +2070,7 @@ mod tests {
         assert!(keys.sign_value_alg(&mk_claims(), "RS256").is_err());
     }
 
-    // OIDF-KEYENC-1 (auth DESIGN.md secrets posture - the key-material
+    // (auth DESIGN.md secrets posture - the key-material
     // encoding invariant): a GENERATE-shaped keyset (the boot shape on a
     // fresh platform, before any reload) must inline-sign the OID4VCI
     // signed metadata with the classical `jwk` header member and expose
@@ -2431,7 +2431,7 @@ pub(crate) fn pem_str_to_self_cert_b64(pem: &str, key_id: &str) -> Option<String
 }
 
 /// Extract a DER certificate's UNCOMPRESSED EC/P-256 public point
-/// (URL-safe base64, the `ec_pk_b64` comparison form - HAIP-X5C-1:
+/// (URL-safe base64, the `ec_pk_b64` comparison form -:
 /// matching the issuance leaf against the persisted signing keys).
 /// The point rides the SubjectPublicKeyInfo's BIT STRING (a 0x04 ||
 /// x || y, 65-byte window).

@@ -112,7 +112,7 @@ fn context_key() -> Vec<u8> {
 }
 
 /// The HMAC key material shared by every auth-signed blob (the `/oauth/login`
-/// context blobs and the IDFIRST-1 continuation tokens). One rotation
+/// context blobs and the continuation tokens). One rotation
 /// surface - `SENTIN8_AUTH_MASTER_KEY` re-signs both.
 pub fn context_key_public() -> Vec<u8> {
     context_key()

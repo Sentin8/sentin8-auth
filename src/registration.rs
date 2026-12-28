@@ -237,7 +237,7 @@ const M2M_GRANTS: &[sentin8::registration::M2mGrant] = &[
         workload: "auth-post",
         scopes: &["sentin8:post:write"],
     },
-    // Cron schedule self-registration (AUTH-1): the boot registers the
+    // Cron schedule self-registration the boot registers the
     // recurring JWKS rotation schedule with Cron.
     sentin8::registration::M2mGrant {
         workload: "auth-cron",

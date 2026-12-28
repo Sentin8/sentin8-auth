@@ -49,7 +49,7 @@ pub mod grants;
 pub mod handlers;
 /// HTTP message signatures (RFC 9421).
 pub mod http_signatures;
-/// Identifier-first sign-in - the email-only step (IDFIRST-1).
+/// Identifier-first sign-in - the email-only step.
 pub mod identify;
 /// JWT-Secured Authorization Request (RFC 9101).
 pub mod jar;

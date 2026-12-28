@@ -1069,7 +1069,7 @@ async fn branding_resolves_the_tenant_org_from_the_tls_env_header() {
 
 #[tokio::test]
 async fn identify_serves_same_shape_for_known_and_unknown_emails() {
-    // IDFIRST-1: the identify step answers the SAME 200 shape whether
+    // the identify step answers the SAME 200 shape whether
     // the email exists or not (per-user hints by decision, but the
     // unknown path is indistinguishable in status/fields) - and the
     // continuation token is a valid HMAC blob in both cases.

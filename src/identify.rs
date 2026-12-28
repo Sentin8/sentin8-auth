@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: Copyright Contributors to the Sentin8:Auth
 // SPDX-License-Identifier: Apache-2.0
 
-//! Identifier-first sign-in (IDFIRST-1) - the email-only step.
+//! Identifier-first sign-in - the email-only step.
 //!
 //! `POST /v1/sign-in/identify` answers with an HMAC continuation token
 //! plus the account's auth-method hints so the hosted UI can render the
@@ -211,7 +211,7 @@ pub async fn identify(
 
     let exp = (Utc::now() + Duration::seconds(CONTINUATION_TTL_SECS)).timestamp();
 
-    // Per-user hints for known accounts (IDFIRST-1 disclosure posture,
+    // Per-user hints for known accounts (disclosure posture,
     // DESIGN §5): methods + mfa_required reflect the real factors. For an
     // unknown email the SAME shape answers with the default password-only
     // hint over a null user - a valid signature, indistinguishable shape.

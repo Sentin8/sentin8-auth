@@ -1245,7 +1245,7 @@ async fn find_or_create_sso_user(
             //auto-add new SSO users to all customer-mode
             // app instance groups for this env. Staff-mode apps are NOT
             // auto-added - admin must explicitly grant group membership.
-            // AUTH-4: the helper now returns whether anything was
+            // the helper now returns whether anything was
             // provisioned; a zero result means the user has NO permission
             // closure (design auth ) - warn so it is visible.
             if env_id != sentin8::config::SYSTEM_ENV_ID {

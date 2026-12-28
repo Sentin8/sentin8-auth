@@ -2246,7 +2246,7 @@
         "tags": [
           "scim"
         ],
-        "summary": "`POST /scim/v2/Bulk` - batch users provisioning (AUTH-5). Thin wrapper:\neach operation dispatches through the SAME per-user SQL paths the\nindividual endpoints run (create/replace/delete; patch maps to\nreplace) - no second write path, no partial-batch semantics beyond\n`failOnErrors`. Authenticated once for the whole batch.",
+        "summary": "`POST /scim/v2/Bulk` - batch users provisioning. Thin wrapper:\neach operation dispatches through the SAME per-user SQL paths the\nindividual endpoints run (create/replace/delete; patch maps to\nreplace) - no second write path, no partial-batch semantics beyond\n`failOnErrors`. Authenticated once for the whole batch.",
         "operationId": "bulk",
         "requestBody": {
           "content": {
@@ -8073,7 +8073,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "`POST /v1/internal/keys/rotate` - Sentin8:Cron proxy-back target for\nautomated JWKS rotation (AUTH-1, auth DESIGN \u00a710). Generates and\npersists a new signing key; the JWKS reader keeps every key published,\nso tokens signed by the previous key stay verifiable for overlap.",
+        "summary": "`POST /v1/internal/keys/rotate` - Sentin8:Cron proxy-back target for\nautomated JWKS rotation (auth DESIGN \u00a710). Generates and\npersists a new signing key; the JWKS reader keeps every key published,\nso tokens signed by the previous key stay verifiable for overlap.",
         "operationId": "internal_keys_rotate",
         "responses": {
           "200": {
@@ -14897,7 +14897,7 @@
               "string",
               "null"
             ],
-            "description": "OIDC Front-Channel Logout (\u00a72) - echoed per FCL-2 (design \u00a79a.28)."
+            "description": "OIDC Front-Channel Logout (\u00a72) - echoed per (design \u00a79a.28)."
           },
           "grant_types": {
             "type": "array",
@@ -16369,7 +16369,7 @@
           },
           "require_pkce": {
             "type": "boolean",
-            "description": "PKCE mandate (OC-38, FAPI1-ADV Part 2 5.2.2-18): rides the PAR\ntransport in FAPI1, unconditional in FAPI2.\nThe require pkce."
+            "description": "PKCE mandate (FAPI1-ADV Part 2 5.2.2-18): rides the PAR\ntransport in FAPI1, unconditional in FAPI2.\nThe require pkce."
           },
           "scope": {
             "type": "string",
@@ -17447,7 +17447,7 @@
               "boolean",
               "null"
             ],
-            "description": "PKCE mandate (OC-38): FAPI1 rides PAR only (Part 2 \u00a75.2.2-18),\nFAPI2 mandates it - the REAL column, no longer require_par's mirror.\nThe require pkce."
+            "description": "PKCE mandate FAPI1 rides PAR only (Part 2 \u00a75.2.2-18),\nFAPI2 mandates it - the REAL column, no longer require_par's mirror.\nThe require pkce."
           },
           "scope": {
             "type": "string",

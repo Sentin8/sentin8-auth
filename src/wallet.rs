@@ -199,7 +199,7 @@ pub async fn wallet_authorize(
 ) -> Result<Json<WalletAuthorizeResponse>, (StatusCode, String)> {
     // The OIDF verifier seat's FORMAT KNOB: the requesting surface may
     // pin the DCQL's credential format - `iso_mdl` mints an mso_mdoc-only
-    // query (the OIDF-VPERMDL-1 verifier cells), `sd_jwt_vc` a dc+sd-jwt
+    // query (the verifier cells), `sd_jwt_vc` a dc+sd-jwt
     // -only query, and the default (absent) keeps the mixed 3-entry
     // query the wallet-app sign-in flow presents. The format rides the
     // pending record so the SERVED request object (the wallet's fetch at
@@ -209,13 +209,13 @@ pub async fn wallet_authorize(
     create_verifier_request(state, headers, q.client_id, q.redirect_uri, q.format).await
 }
 
-/// The verifier request's `client_metadata` (OID4VP-1final 5.5 +
-/// HAIP-5) - the ONE builder both the creator and the request_uri
+/// The verifier request's `client_metadata` - the ONE builder both the
+/// creator and the request_uri
 /// fetch serve (the served object and the qr_data's object stay
 /// byte-identical in their metadata surface). The closed key set
 /// (OID4VP PR 233): `vp_formats_supported` (the dc+sd-jwt DCQL
 /// format - the mdoc/iso_mdl cells stay out of scope, DESIGN 9a.27),
-/// `encrypted_response_enc_values_supported` (HAIP-5's mandatory
+/// `encrypted_response_enc_values_supported` (its mandatory
 /// encrypted responses - both AEAD sizes), and `jwks` (the ephemeral
 /// ECDH-ES / P-256 enc key; `enc_jwk` is the key to embed - a Null
 /// placeholder lets the caller push it in-place).
@@ -251,7 +251,7 @@ fn verifier_client_metadata(enc_jwk: serde_json::Value) -> serde_json::Value {
 }
 
 /// The verifier DCQL credential entries for ONE format (DESIGN §9a.27
-/// - the OIDF-VPERMDL-1 format knob). The suite's
+/// - the format knob). The suite's
 /// `CheckDCQLQueryCredentialFormatMatchesTestConfiguration` aborts when
 /// ANY dcql entry's format differs from the variant's (`iso_mdl` ->
 /// `mso_mdoc`, `sd_jwt_vc` -> `dc+sd-jwt`), and `CreateMdocCredential`
@@ -539,7 +539,7 @@ async fn create_verifier_request(
     // and validates the chain against the trust anchor). The LEAF-BINDING
     // GUARD: attach the chain ONLY when the leaf wraps a PERSISTED key
     // (the signer must be the key the leaf cert binds - the same
-    // HAIP-X5C-1 match the status-list mint applies). The VCI family's
+    // match the status-list mint applies). The VCI family's
     // profile leaf wraps the SEED's fresh issuer-mint key (private inside
     // the seed-out; auth holds none) - attaching that chain would fail
     // the leaf match and 500 the request creator. Those requests sign
@@ -846,7 +846,7 @@ pub async fn vp_request_object(
 
     // Re-sign the (possibly updated) object with the SAME chain the
     // creator used - the profile's leaf/chain ONLY when the leaf binds a
-    // persisted key (the same HAIP-X5C-1 guard the creator applies; an
+    // persisted key (the same guard the creator applies; an
     // unbound leaf fails the signer resolution and 500s the fetch).
     let profile = crate::oauth::resolve_security_profile(&state.pool, &headers, "env").await;
     let chain = pem_profile_to_x5c(&profile).filter(|c| {
@@ -1019,7 +1019,7 @@ async fn vp_response_inner(
         vp_token = got.ok_or_else(|| (StatusCode::BAD_REQUEST, "vp_token missing".to_string()))?;
     }
 
-    // ── The mdoc presentation branch (OIDF-ISO-1, DESIGN §9a.29) ──
+    // ── The mdoc presentation branch (DESIGN §9a.29) ──
     // The DCQL response object: `vp_token` as a JSON object keyed by
     // the credential id, each value an ARRAY of unpadded-base64url
     // DeviceResponse documents (18013-7). The mdoc flow carries NO KB
@@ -2847,7 +2847,7 @@ pub async fn credential_status(
     // HAIP (§9a.19): the env profile's issuance leaf/chain (PEM) is the
     // status-list JWS's x5c when seeded; else the key's self-issued cert.
     // BINDING GUARD: attach the chain ONLY when the leaf binds a
-    // PERSISTED key (HAIP-X5C-1's leaf-match - the signer must be the
+    // PERSISTED key (its leaf-match - the signer must be the
     // key the leaf certificate wraps). The VCI family's leaf wraps the
     // SEED's fresh issuer-mint key (private inside the seed-out, never
     // a persisted auth key) - a chain whose signer auth cannot resolve
@@ -3590,7 +3590,7 @@ mod verifier_surface_tests {
     /// The OID4VP-1final client_metadata is the CLOSED key set (PR 233):
     /// exactly vp_formats_supported (dc+sd-jwt with sd-jwt/KB alg
     /// lists), encrypted_response_enc_values_supported (BOTH AEAD
-    /// sizes - HAIP-5), and jwks (the ephemeral key pushed in-place).
+    /// sizes), and jwks (the ephemeral key pushed in-place).
     #[test]
     fn verifier_client_metadata_closed_key_set() {
         let metadata = verifier_client_metadata(serde_json::Value::Null);

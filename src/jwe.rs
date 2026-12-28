@@ -34,7 +34,7 @@ pub const SUPPORTED_ALGS: [&str; 1] = ["ECDH-ES"];
 /// The content-encryption algorithms the credential response supports.
 /// Content-encryption algorithms: `A256GCM` (the OID4VCI issuer
 /// surface's advertised enc) and `A128GCM` (the OID4VP verifier's
-/// `encrypted_response_enc_values_supported` - HAIP-5 requires both
+/// `encrypted_response_enc_values_supported` - requires both
 /// AEAD sizes; the suite's wallet defaults to A128GCM when the client
 /// metadata carries no explicit choice).
 pub const SUPPORTED_ENCS: [&str; 2] = ["A256GCM", "A128GCM"];

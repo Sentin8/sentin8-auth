@@ -303,7 +303,7 @@ fn supported_credential_configurations(issuer: &str) -> serde_json::Value {
             &["jwt", "attestation"],
             "urn:eudi:pid:1",
         ),
-        // ── The mso_mdoc configurations (OIDF-ISO-1, DESIGN §9a.29) ──
+        // ── The mso_mdoc configurations (DESIGN §9a.29) ──
         // The suite's reference mso_mdoc shape (VCICredentialConfigurations):
         // format + doctype (REQUIRED - EnsureMdocDocTypeMatchesCredential
         // Configuration), cose_key binding, INTEGER COSE algs
@@ -1047,7 +1047,7 @@ async fn mint_credential(
         },
         "cnf": { "jwk": cnf_jwk },
     });
-    // The mso_mdoc branch (OIDF-ISO-1, DESIGN §9a.29): the credential is
+    // The mso_mdoc branch (DESIGN §9a.29): the credential is
     // an IssuerSigned mdoc - the MSO binds the PROOF's key (the suite's
     // VCIEnsureMdocDeviceKeyMatchesProofKey), the namespaces carry the
     // doctype's mandatory element set (the user's OIDC profile data),
@@ -1338,7 +1338,7 @@ async fn mint_mdoc_credential(
 
     // The DS signing key + certificate: the env's issuance chain (the
     // HAIP x5c mint's leaf-matched key - the SAME profile leaf/chain
-    // the sd-jwt credentials sign with, DESIGN HAIP-X5C-1).
+    // the sd-jwt credentials sign with, DESIGN).
     let (ds_key, ds_cert_b64) = mdoc_ds_material(state, headers, x5c_chain).await?;
 
     sentin8::mdoc::issuer_signed::build_issuer_signed(&built, &ds_key, &ds_cert_b64).map_err(|e| {
@@ -1363,7 +1363,7 @@ async fn mdoc_ds_material(
     let _ = headers;
     // The x5c chain override (the HAIP profile leaf) carries the DS
     // certificate - resolve the SIGNING key by the leaf (the same
-    // leaf-matched rule as sign_value_typed_x5c, HAIP-X5C-1).
+    // leaf-matched rule as sign_value_typed_x5c).
     if let Some(chain) = x5c_chain.filter(|c| !c.is_empty()) {
         let leaf = chain.first().ok_or((
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1810,7 +1810,7 @@ async fn credential_impl(
         let _ = tx.commit().await;
 
         // HAIP x5c chain from the env profile (issuance leaf + chain).
-        // The LEAF-BINDING GUARD (HAIP-X5C-1, the same guard the verifier
+        // The LEAF-BINDING GUARD (the same guard the verifier
         // request-object + status-list mints apply): the profile's leaf
         // must wrap a PERSISTED key; the VCI family's leaf wraps the
         // SEED's fresh issuer-mint key (auth holds none) - an unbound

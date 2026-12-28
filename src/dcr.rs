@@ -170,7 +170,7 @@ pub struct RegisterRequest {
     #[serde(default)]
     /// The dpop bound flag.
     pub dpop_bound: bool,
-    // ── Sender-constraint posture (OC-38, DESIGN §9a.22) ──
+    // ── Sender-constraint posture (DESIGN §9a.22) ──
     /// The first-class per-client sender-constraint posture:
     /// `dpop` (tokens DPoP-bound), `mtls` (tokens cert-bound), `any`
     /// (whatever the request carries, the historical behavior).
@@ -224,7 +224,7 @@ pub struct RegisterResponse {
     /// OIDC Back-Channel Logout (§2.2) - the session-required flag, echoed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backchannel_logout_session_required: Option<bool>,
-    /// OIDC Front-Channel Logout (§2) - echoed per FCL-2 (design §9a.28).
+    /// OIDC Front-Channel Logout (§2) - echoed per (design §9a.28).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frontchannel_logout_uri: Option<String>,
     /// OIDC Front-Channel Logout (§2.2) - the session-required flag,

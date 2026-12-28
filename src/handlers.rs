@@ -488,7 +488,7 @@ pub async fn sign_up(
     // Best-effort - if the role doesn't exist, the user just gets no extra
     // scopes (they can still sign in).
     //
-    // AUTH-4 (org-creation e2e): the previous autocommit form
+    // (org-creation e2e): the previous autocommit form
     // ran on a pool connection with NO tenant context and silently inserted
     // 0 rows under FORCE RLS - self-service users got no baseline scopes and
     // Shield denied /v1/bootstrap + org-create. The context is
@@ -540,7 +540,7 @@ pub async fn sign_up(
         closure_provisioned |= auto_add_to_app_groups(&state.pool, user_id, env_id).await;
     }
 
-    // AUTH-4: a sign-up that provisions NO closure (no app-group membership
+    // a sign-up that provisions NO closure (no app-group membership
     // AND no direct role) bricks the user - their token carries only the
     // OIDC baseline and Shield denies every platform read. Silent zero-scope
     // sign-ups are a defect, not an acceptable degrade (design ).
@@ -884,11 +884,11 @@ pub async fn resolve_tenant_from_hostname(pool: &PgPool, hostname: &str) -> (Uui
 /// groups for the given org/env. Each installed app instance has a group
 /// named `sentin8:app:{instance_id}` ( - the name embeds the instance
 /// UUID that app setup_instance provisions and the BFF app-group gate
-/// checks; the display-name snake_case form is retired - its drift caused
-/// AUTH-3). Best-effort: logs errors but never fails the
+/// checks; the display-name snake_case form is retired. Best-effort: logs
+/// errors but never fails the
 /// caller (sign-up or SSO).
 ///
-/// AUTH-4 (org-creation e2e): both statements below ran on pool
+/// (org-creation e2e): both statements below ran on pool
 /// connections with NO tenant context and silently inserted 0 rows under
 /// FORCE RLS - the `sys.app_instances` read (the role's search_path is
 /// `auth, public`) and the membership INSERT. The context is

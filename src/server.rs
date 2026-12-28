@@ -40,7 +40,7 @@ pub async fn build_state(core: sentin8::shell::ServiceCore) -> anyhow::Result<Ap
     let config = AuthConfig::from_env();
     let keys = Arc::new(SigningKeys::load_or_generate(&core.pool).await?);
 
-    // DBX ( / DBX-POST-3): the post pusher drains auth's local
+    // DBX (): the post pusher drains auth's local
     // `post_outbox` (welcome emails, reset notifications, MFA alerts) to
     // Sentin8:Post's send API - no direct post.inbox writes.
     {
@@ -130,7 +130,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/session", get(handlers::get_session))
         .route("/v1/sign-in", post(handlers::sign_in))
         .route("/v1/sign-in/identify", post(crate::identify::identify))
-        // Passkey-first factor (IDFIRST-1): discoverable-ceremony sign-in
+        // Passkey-first factor discoverable-ceremony sign-in
         // that creates the session active (the existing /verify pair is
         // the second factor after a password-verified pending session).
         .route("/v1/passkey/sign-in/begin", post(passkey::signin_begin))
@@ -249,7 +249,7 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/admin/webhooks/attempts/{outbox_id}/replay",
             post(webhooks::replay_failed),
         )
-        // Cron proxy-back target - internal JWKS key rotation (AUTH-1).
+        // Cron proxy-back target - internal JWKS key rotation.
         .route("/v1/internal/keys/rotate", post(internal_keys_rotate))
         // OIDC discovery + JWKS (+ RFC 8414 AS metadata alias -
         // the OID4VCI issuer cell resolves authorization_servers against
@@ -376,7 +376,7 @@ pub fn build_router(state: AppState) -> Router {
         // DCR client display metadata (RFC 7591 2.1 - the sign-in UI
         // renders logo_uri/policy_uri/tos_uri for the REQUESTING
         // client; the suite's oidcc-registration-logo/policy/tos-uri
-        // modules; CONFFIX-1).
+        // modules.
         .route(
             "/v1/auth/client/display",
             get(crate::handlers::client_display),
@@ -895,7 +895,7 @@ async fn route_guard(
 }
 
 /// `POST /v1/internal/keys/rotate` - Sentin8:Cron proxy-back target for
-/// automated JWKS rotation (AUTH-1, auth DESIGN §10). Generates and
+/// automated JWKS rotation (auth DESIGN §10). Generates and
 /// persists a new signing key; the JWKS reader keeps every key published,
 /// so tokens signed by the previous key stay verifiable for overlap.
 #[utoipa::path(
@@ -940,7 +940,7 @@ async fn internal_keys_rotate(
     // cadence gate - the module needs a fresh key pair on demand.
     let force = body.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
     let _ = body;
-    // 30-day staleness gate (AUTH-1): the cron schedule fires daily;
+    // 30-day staleness gate the cron schedule fires daily;
     // a new key is inserted only when the newest key for the active
     // algorithm is at least 30 days old - rotation cadence = 30 days.
     let newest_age_days: f64 = sqlx::query_scalar(

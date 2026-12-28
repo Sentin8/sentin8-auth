@@ -911,7 +911,7 @@ fn row_to_scim_user(r: &sqlx::postgres::PgRow) -> ScimUser {
     }
 }
 
-// ── Bulk (AUTH-5, RFC 7644 §3.7) ────────────────────────────────────────
+// ── Bulk (RFC 7644 §3.7) ────────────────────────────────────────
 
 /// One Bulk operation. `method`+`path` identify the per-user verb
 /// (`POST /scim/v2/Users`, `PUT/PATCH/DELETE /scim/v2/Users/{id}`),
@@ -981,7 +981,7 @@ pub struct ScimBulkResponse {
     pub operations: Vec<ScimBulkOperationResult>,
 }
 
-/// `POST /scim/v2/Bulk` - batch users provisioning (AUTH-5). Thin wrapper:
+/// `POST /scim/v2/Bulk` - batch users provisioning. Thin wrapper:
 /// each operation dispatches through the SAME per-user SQL paths the
 /// individual endpoints run (create/replace/delete; patch maps to
 /// replace) - no second write path, no partial-batch semantics beyond

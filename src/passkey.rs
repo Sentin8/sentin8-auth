@@ -713,7 +713,7 @@ pub async fn verify_finish(
     .into_response())
 }
 
-// ── Passkey-first factor (IDFIRST-1) ─────────────────────────────────────
+// ── Passkey-first factor ─────────────────────────────────────
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 /// Request body for passkey signin begin.

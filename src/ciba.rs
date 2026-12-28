@@ -654,8 +654,8 @@ pub async fn bc_authorize(
 
     // Post integration (D2, RS §3): for decoupled_device delivery, look up
     // the user and queue a notification in auth's LOCAL `post_outbox` so
-    // the post pusher delivers it to Sentin8:Post `POST /v1/send` (DBX
-    // / DBX-POST-3). This closes the loop: the customer gets a push
+    // the post pusher delivers it to Sentin8:Post `POST /v1/send`. This
+    // closes the loop: the customer gets a push
     // notification asking them to approve the CIBA request, instead of
     // having to open the app manually.
     // (The old code INSERTed directly into a phantom `inbox` table - auth
