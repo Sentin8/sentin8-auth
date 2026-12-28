@@ -583,9 +583,8 @@ async fn fetch_external_jwks(state: &AppState, jwks_uri: &str) -> Option<Vec<ser
             }
         }
     }
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
+    let http = sentin8::middleware::outbound_fetch::guarded_client()
+        .map_err(|e| format!("egress client: {e}"))
         .ok()?;
     let resp = http.get(jwks_uri).send().await.ok()?;
     if !resp.status().is_success() {
@@ -612,9 +611,10 @@ pub async fn fetch_request_object(request_uri: &str) -> Result<String, String> {
     if parsed.scheme() != "https" {
         return Err("request_uri must be https".into());
     }
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
+    // the request_uri is client-supplied; fetch it through the
+    // egress guard (https only, no redirects, bounded, interior addresses
+    // refused after resolution).
+    let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| format!("http client: {e}"))?;
     let resp = http
         .get(request_uri)
@@ -7859,9 +7859,9 @@ async fn verify_external_jwt(
     // exact `iss` claim value - an https origin URL - so the discovery
     // document lives at `{iss}/.well-known/openid-configuration` (OIDC
     // Discovery ) with the RFC 8414 fallback path.
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
+    // the discovery document is fetched from the issuer the
+    // caller names; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("http client: {e}")))?;
     let jwks_uri = {
         let mut uri = None;

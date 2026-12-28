@@ -1203,10 +1203,7 @@ pub async fn branding_font(
         return not_found();
     }
 
-    let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
-    {
+    let client = match sentin8::middleware::outbound_fetch::guarded_client() {
         Ok(c) => c,
         Err(_) => return not_found(),
     };

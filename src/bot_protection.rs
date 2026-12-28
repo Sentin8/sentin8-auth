@@ -230,20 +230,22 @@ pub async fn reset_failed_signins(
 /// `X-Real-IP`; we honor the leftmost XFF entry (the original client).
 /// Extract client ip.
 pub fn extract_client_ip(headers: &axum::http::HeaderMap) -> String {
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
-        if let Some(first) = xff.split(',').next() {
-            let ip = first.trim();
-            if !ip.is_empty() {
-                return ip.to_string();
-            }
-        }
+    // (design §3.7 rule 4): the client address is the TLS layer's
+    // injected `X-Sentin8-Client-Ip` - never a client-supplied header
+    // (`X-Forwarded-For`, `X-Real-Ip`), which let a caller pick its own
+    // rate-limit bucket. The header is absent only on a plain-HTTP dev
+    // listener or a direct health probe; the bucket then is the caller's
+    // own (they already hold the connection), never a shared `unknown`
+    // bucket a handful of requests could exhaust for everyone.
+    if let Some(ip) = headers
+        .get("x-sentin8-client-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return ip.to_string();
     }
-    if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        if !real.is_empty() {
-            return real.to_string();
-        }
-    }
-    "unknown".to_string()
+    "direct".to_string()
 }
 
 // ── Internal helpers ───────────────────────────────────────────────────
@@ -327,22 +329,25 @@ mod tests {
     }
 
     #[test]
-    fn extract_ip_from_xff() {
+    fn extract_ip_reads_the_injected_header() {
         let mut headers = axum::http::HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.5, 10.0.0.1".parse().unwrap());
+        headers.insert("x-sentin8-client-ip", "203.0.113.5".parse().unwrap());
         assert_eq!(extract_client_ip(&headers), "203.0.113.5");
     }
 
     #[test]
-    fn extract_ip_from_real_ip() {
+    fn extract_ip_ignores_client_supplied_headers() {
+        // a caller cannot choose its own rate-limit bucket by
+        // sending X-Forwarded-For / X-Real-IP.
         let mut headers = axum::http::HeaderMap::new();
+        headers.insert("x-forwarded-for", "203.0.113.5, 10.0.0.1".parse().unwrap());
         headers.insert("x-real-ip", "198.51.100.7".parse().unwrap());
-        assert_eq!(extract_client_ip(&headers), "198.51.100.7");
+        assert_eq!(extract_client_ip(&headers), "direct");
     }
 
     #[test]
-    fn extract_ip_unknown_fallback() {
+    fn extract_ip_without_an_injected_header_is_not_a_shared_bucket() {
         let headers = axum::http::HeaderMap::new();
-        assert_eq!(extract_client_ip(&headers), "unknown");
+        assert_eq!(extract_client_ip(&headers), "direct");
     }
 }

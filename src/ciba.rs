@@ -1091,9 +1091,10 @@ pub async fn ciba_approve(
                     //.2: the ping response's redirect (3xx) is
                     // NOT followed - a redirect to a different URI is the
                     // client misbehaving; following one would hide it.
-                    let client = reqwest::Client::builder()
-                        .redirect(reqwest::redirect::Policy::none())
-                        .build()
+                    // the notification endpoint is client-supplied;
+                    // ride the egress guard (no redirects, bounded, interior
+                    // addresses refused).
+                    let client = sentin8::middleware::outbound_fetch::guarded_client()
                         .unwrap_or_else(|_| reqwest::Client::new());
                     match client
                         .post(&url)

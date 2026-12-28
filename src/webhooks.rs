@@ -33,7 +33,7 @@ use axum::{
 };
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -170,7 +170,10 @@ pub async fn create_endpoint(
     }
     // Generate a random signing secret, encrypt it for storage.
     let raw_secret = random_hex(32);
-    let cipher = encrypt_secret(&state.config, &raw_secret);
+    // envelope-only sealing; a missing master key is a 503.
+    let mk = at_rest_master_key().map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
+    let cipher = encrypt_secret(&mk, &raw_secret)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let event_types = req.event_types.unwrap_or_else(|| vec!["*".to_string()]);
     // the row is created in the CALLER's env; a
@@ -560,10 +563,9 @@ pub async fn enqueue_event(
 /// Spawn relay.
 pub fn spawn_relay(state: AppState) {
     tokio::spawn(async move {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .build()
-            .expect("reqwest client");
+        // webhook targets are tenant-supplied; ride the egress guard.
+        let http = sentin8::middleware::outbound_fetch::guarded_client()
+            .expect("egress client");
         loop {
             if let Err(e) = relay_tick(&state, &http).await {
                 tracing::error!(error = %e, "webhook relay tick failed");
@@ -610,8 +612,7 @@ async fn relay_tick(state: &AppState, http: &reqwest::Client) -> Result<(), anyh
             // Skip delivery for disabled endpoints; leave in outbox.
             continue;
         }
-        let secret = String::from_utf8(decrypt_secret(&state.config, &endpoint.secret_cipher))
-            .unwrap_or_default();
+        let secret = decrypt_endpoint_secret(&endpoint.secret_cipher).unwrap_or_default();
         let payload = row.payload;
         let body = serde_json::to_vec(&serde_json::json!({
             "event_type": row.event_type,
@@ -760,57 +761,33 @@ fn random_hex(n: usize) -> String {
     hex_encode(&bytes)
 }
 
-/// Encrypt the endpoint signing secret with the shared AES-256-GCM envelope
-/// (`v2:` prefix, SEC-). Legacy XOR fallback only when no master key
-/// is configured (test mode).
-fn encrypt_secret(config: &AuthConfig, secret: &str) -> Vec<u8> {
-    let mk = match crate::jwks::master_key() {
-        Some(mk) => mk,
-        None if std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").is_ok() => {
-            sentin8::crypto::derive_key(b"sentin8-auth-dev-insecure-key")
-        }
-        None => return xor_encrypt_secret(config, secret),
-    };
-    sentin8::crypto::seal(&mk, secret.as_bytes())
+/// The at-rest master key from `SENTIN8_AUTH_MASTER_KEY`; a missing key is an
+/// error, never a fallback.
+fn at_rest_master_key() -> Result<sentin8::crypto::MasterKey, String> {
+    crate::jwks::master_key().ok_or_else(|| {
+        "SENTIN8_AUTH_MASTER_KEY is not set - refusing to store or open a webhook secret".to_string()
+    })
+}
+
+/// Seal a webhook signing secret into the shared AES-256-GCM envelope
+/// There is no XOR path.
+fn encrypt_secret(mk: &sentin8::crypto::MasterKey, secret: &str) -> Result<Vec<u8>, String> {
+    sentin8::crypto::seal(mk, secret.as_bytes())
         .map(|s| s.into_bytes())
-        .unwrap_or_else(|_| xor_encrypt_secret(config, secret))
+        .map_err(|e| format!("seal webhook secret: {e}"))
 }
 
-fn decrypt_secret(config: &AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    if sentin8::crypto::is_envelope(cipher) {
-        let mk = match crate::jwks::master_key() {
-            Some(mk) => mk,
-            None => sentin8::crypto::derive_key(b"sentin8-auth-dev-insecure-key"),
-        };
-        return sentin8::crypto::open(&mk, cipher).unwrap_or_default();
-    }
-    xor_decrypt_secret(config, cipher)
+fn decrypt_secret(mk: &sentin8::crypto::MasterKey, cipher: &[u8]) -> Result<Vec<u8>, String> {
+    sentin8::crypto::open(mk, cipher).map_err(|e| format!("open webhook secret: {e}"))
 }
 
-/// Legacy XOR-with-issuer scheme - kept only to read pre-envelope rows.
-fn xor_encrypt_secret(config: &AuthConfig, secret: &str) -> Vec<u8> {
-    let mut hasher = Sha256::new();
-    hasher.update(config.issuer.as_bytes());
-    hasher.update(b"auth-webhook-key");
-    let key = hasher.finalize();
-    secret
-        .as_bytes()
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ key[i % key.len()])
-        .collect()
-}
-
-fn xor_decrypt_secret(config: &AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    let mut hasher = Sha256::new();
-    hasher.update(config.issuer.as_bytes());
-    hasher.update(b"auth-webhook-key");
-    let key = hasher.finalize();
-    cipher
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ key[i % key.len()])
-        .collect()
+/// Decrypt an endpoint's stored signing secret for delivery. A row that does
+/// not open (missing key or non-envelope bytes) yields an empty secret, so
+/// the delivery fails its signature check rather than proceeding unsigned.
+fn decrypt_endpoint_secret(cipher: &[u8]) -> Option<String> {
+    let mk = at_rest_master_key().ok()?;
+    let plain = decrypt_secret(&mk, cipher).ok()?;
+    String::from_utf8(plain).ok()
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────
@@ -838,11 +815,11 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_round_trip() {
-        let cfg = AuthConfig::for_testing();
+        let mk = sentin8::crypto::derive_key(b"sentin8-auth-webhook-test-key");
         let secret = "webhook-secret-1234567890";
-        let cipher = encrypt_secret(&cfg, secret);
+        let cipher = encrypt_secret(&mk, secret).expect("envelope");
         assert_ne!(cipher, secret.as_bytes());
-        let decrypted = decrypt_secret(&cfg, &cipher);
+        let decrypted = decrypt_secret(&mk, &cipher).expect("open");
         assert_eq!(decrypted, secret.as_bytes());
     }
 

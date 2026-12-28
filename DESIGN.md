@@ -3948,7 +3948,7 @@ link resolves in §12.
 |---|---|---|
 | Key families | `["MLDSA65","RS256","ES256"]`; signing = ML-DSA-65 (PQ `exclusive` default) or RS256 (`classical`); ES256 verification-only | RFC 7518, ML-DSA (COSE/JOSE drafts) |
 | Rotation | insert-new-key overlap; daily timer 30-day staleness gate + cron proxy-back `force` bypass | RFC 7517 (all keys in the set during overlap) |
-| At-rest encryption | AES-256-GCM under the platform master key; wrong key refuses boot | secret-references-only rule |
+| At-rest encryption | AES-256-GCM under the platform master key; wrong key refuses boot; secrets (MFA TOTP, webhook signing secrets, enterprise connection client secrets) are envelope-only - no XOR fallback and no dev-insecure key, a missing master key is an error | secret-references-only rule |
 | Per-tenant publication | JWKS endpoint is env-FAMILY filtered via the resolved security profile | OIDC Core §3.1.3.7 |
 | Proof types | ES256 JWS for wallet proofs (raw r‖s), RS256 for client assertions, PS256 (RSASSA-PSS) supported verify side | RFC 7515, RFC 7518 §3.5, RFC 7638 |
 

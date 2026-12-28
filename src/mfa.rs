@@ -145,7 +145,11 @@ pub async fn enroll(
 
     let secret_bytes = generate_secret();
     let secret_b32 = base32_encode(&secret_bytes);
-    let cipher = encrypt_secret(&state.config, &secret_bytes);
+    // the TOTP secret is sealed with the AES-256-GCM envelope only;
+    // a missing master key is a 503, never a weakened write.
+    let mk = at_rest_master_key().map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
+    let cipher = encrypt_secret(&mk, &secret_bytes)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let env_id = user_env(&state.pool, user_id).await?;
 
@@ -501,7 +505,13 @@ async fn verify_enrollment(
             "missing secret cipher".into(),
         )
     })?;
-    let secret = decrypt_secret(&state.config, &cipher);
+    let mk = at_rest_master_key().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let secret = decrypt_secret(&mk, &cipher).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "MFA secret could not be decrypted".to_string(),
+        )
+    })?;
     if !verify_totp(&secret, code) {
         return Err((StatusCode::UNAUTHORIZED, "invalid TOTP code".into()));
     }
@@ -588,7 +598,13 @@ async fn verify_signin(
             "missing secret cipher".into(),
         )
     })?;
-    let secret = decrypt_secret(&state.config, &cipher);
+    let mk = at_rest_master_key().map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let secret = decrypt_secret(&mk, &cipher).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "MFA secret could not be decrypted".to_string(),
+        )
+    })?;
     if !verify_totp(&secret, code) {
         return Err((StatusCode::UNAUTHORIZED, "invalid TOTP code".into()));
     }
@@ -833,72 +849,25 @@ fn base32_encode(bytes: &[u8]) -> String {
 
 // ── Secret encryption at rest ──────────────────
 
-/// Encrypt the TOTP secret for storage with the shared AES-256-GCM
-/// envelope (`v2:` prefix, `sentin8-crypto`). The master key comes
-/// from `SENTIN8_AUTH_MASTER_KEY` (same source as signing keys / DCR
-/// secrets); `SENTIN8_AUTH_DEV_INSECURE_KEY` enables a
-/// deterministic dev key in tests. The DB column is
-/// `secret_cipher` (BYTEA, raw envelope bytes).
-fn encrypt_secret(config: &AuthConfig, secret: &[u8]) -> Vec<u8> {
-    let mk = match master_key_for_at_rest() {
-        Some(k) => k,
-        None => return xor_encrypt_secret(config, secret),
-    };
-    sentin8::crypto::seal_raw(&mk, secret).unwrap_or_else(|_| xor_encrypt_secret(config, secret))
+/// The at-rest master key from `SENTIN8_AUTH_MASTER_KEY`. A missing key is an
+/// error, never a fallback (the dev-insecure environment key is not
+/// consulted for secret material).
+fn at_rest_master_key() -> Result<sentin8::crypto::MasterKey, String> {
+    crate::jwks::master_key().ok_or_else(|| {
+        "SENTIN8_AUTH_MASTER_KEY is not set - refusing to store or open secrets".to_string()
+    })
 }
 
-fn decrypt_secret(config: &AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    // Envelope path: `open` recognizes BOTH the raw BYTEA form (literal
-    // "v2:" prefix) and the base64 TEXT form ("djI6..." prefix). Legacy
-    // XOR rows (no envelope marker) fall through to the XOR path -
-    // upgrade-on-read: the caller re-encrypts on next write.
-    if sentin8::crypto::is_envelope(cipher) {
-        if let Some(mk) = &master_key_for_at_rest() {
-            if let Ok(plain) = sentin8::crypto::open(mk, cipher) {
-                return plain;
-            }
-        }
-        // Envelope bytes but no key / decrypt failure → legacy XOR path
-        // (fail-loud legacy read, same fallback as enterprise connections).
-        return xor_decrypt_secret(config, cipher);
-    }
-    xor_decrypt_secret(config, cipher)
+/// Seal a TOTP secret into the shared AES-256-GCM envelope. There is
+/// no XOR path.
+fn encrypt_secret(mk: &sentin8::crypto::MasterKey, secret: &[u8]) -> Result<Vec<u8>, String> {
+    sentin8::crypto::seal_raw(mk, secret).map_err(|e| format!("seal MFA secret: {e}"))
 }
 
-/// The at-rest master key: `SENTIN8_AUTH_MASTER_KEY`, or the deterministic
-/// dev key when `SENTIN8_AUTH_DEV_INSECURE_KEY` is set (tests only).
-fn master_key_for_at_rest() -> Option<sentin8::crypto::MasterKey> {
-    match crate::jwks::master_key() {
-        Some(k) => Some(k),
-        None if std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").is_ok() => Some(
-            sentin8::crypto::derive_key(b"sentin8-auth-dev-insecure-key"),
-        ),
-        None => None,
-    }
-}
-
-/// Legacy XOR (issuer-derived key) - kept ONLY for reading pre-envelope
-/// rows; new writes always use the AES-GCM envelope.
-fn xor_encrypt_secret(config: &AuthConfig, secret: &[u8]) -> Vec<u8> {
-    let key = derive_mfa_key(config);
-    secret
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ key[i % key.len()])
-        .collect()
-}
-
-fn xor_decrypt_secret(config: &AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    xor_encrypt_secret(config, cipher) // XOR is symmetric
-}
-
-fn derive_mfa_key(config: &AuthConfig) -> Vec<u8> {
-    // Derive a 32-byte key from the issuer URL using SHA-256.
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(config.issuer.as_bytes());
-    hasher.update(b"auth-mfa-key");
-    hasher.finalize().to_vec()
+/// Open an MFA secret envelope. A row that is not a valid envelope (legacy
+/// XOR form or anything else) fails closed; it is never guessed.
+fn decrypt_secret(mk: &sentin8::crypto::MasterKey, cipher: &[u8]) -> Result<Vec<u8>, String> {
+    sentin8::crypto::open(mk, cipher).map_err(|e| format!("open MFA secret: {e}"))
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────
@@ -936,12 +905,19 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_round_trip() {
-        let cfg = AuthConfig::for_testing();
+        let mk = sentin8::crypto::derive_key(b"sentin8-auth-mfa-test-key");
         let secret = generate_secret();
-        let cipher = encrypt_secret(&cfg, &secret);
+        let cipher = encrypt_secret(&mk, &secret).expect("envelope");
         assert_ne!(cipher, secret);
-        let decrypted = decrypt_secret(&cfg, &cipher);
+        let decrypted = decrypt_secret(&mk, &cipher).expect("open");
         assert_eq!(decrypted, secret);
+    }
+
+    #[test]
+    fn non_envelope_bytes_do_not_decrypt() {
+        // A legacy XOR or arbitrary blob fails closed.
+        let mk = sentin8::crypto::derive_key(b"sentin8-auth-mfa-test-key");
+        assert!(decrypt_secret(&mk, b"not-an-envelope").is_err());
     }
 
     #[test]

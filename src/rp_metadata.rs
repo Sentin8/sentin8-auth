@@ -81,10 +81,8 @@ pub async fn fetch_rp_metadata(uri: &str) -> Result<RpMetadata, String> {
     if !uri.starts_with("https://") {
         return Err("rp_metadata_uri must use HTTPS".into());
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    // the rp metadata URI is tenant-supplied; ride the egress guard.
+    let client = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let resp = client.get(uri).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));

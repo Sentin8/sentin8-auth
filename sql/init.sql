@@ -72,9 +72,7 @@ DROP POLICY IF EXISTS auth_users_select_policy ON auth.users;
 CREATE POLICY auth_users_select_policy ON auth.users
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
             -- Platform plane (mirrors auth_oauth_clients_select_policy):
             -- sessions::user_env resolves a user's env by id from the
             -- SYSTEM env context before re-scoping (sign-in flows
@@ -87,9 +85,7 @@ DROP POLICY IF EXISTS auth_users_insert_policy ON auth.users;
 CREATE POLICY auth_users_insert_policy ON auth.users
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -97,9 +93,7 @@ DROP POLICY IF EXISTS auth_users_update_policy ON auth.users;
 CREATE POLICY auth_users_update_policy ON auth.users
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -107,9 +101,7 @@ DROP POLICY IF EXISTS auth_users_delete_policy ON auth.users;
 CREATE POLICY auth_users_delete_policy ON auth.users
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -164,9 +156,7 @@ DROP POLICY IF EXISTS auth_app_passwords_tenant ON auth.app_passwords;
 CREATE POLICY auth_app_passwords_tenant ON auth.app_passwords
     FOR ALL USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -174,9 +164,7 @@ DROP POLICY IF EXISTS auth_sessions_select_policy ON auth.sessions;
 CREATE POLICY auth_sessions_select_policy ON auth.sessions
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
             -- Platform plane (mirrors auth_oauth_clients_select_policy):
             -- Session::find_by_token resolves a session by token from the
             -- SYSTEM env context before re-scoping to the session's env -
@@ -194,9 +182,7 @@ DROP POLICY IF EXISTS auth_sessions_insert_policy ON auth.sessions;
 CREATE POLICY auth_sessions_insert_policy ON auth.sessions
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -204,9 +190,7 @@ DROP POLICY IF EXISTS auth_sessions_update_policy ON auth.sessions;
 CREATE POLICY auth_sessions_update_policy ON auth.sessions
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -214,9 +198,7 @@ DROP POLICY IF EXISTS auth_sessions_delete_policy ON auth.sessions;
 CREATE POLICY auth_sessions_delete_policy ON auth.sessions
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -250,27 +232,21 @@ DROP POLICY IF EXISTS auth_session_clients_select ON auth.session_clients;
 CREATE POLICY auth_session_clients_select ON auth.session_clients
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_session_clients_insert ON auth.session_clients;
 CREATE POLICY auth_session_clients_insert ON auth.session_clients
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_session_clients_delete ON auth.session_clients;
 CREATE POLICY auth_session_clients_delete ON auth.session_clients
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -301,27 +277,21 @@ DROP POLICY IF EXISTS auth_credentials_select ON auth.credentials;
 CREATE POLICY auth_credentials_select ON auth.credentials
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_credentials_insert ON auth.credentials;
 CREATE POLICY auth_credentials_insert ON auth.credentials
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_credentials_update ON auth.credentials;
 CREATE POLICY auth_credentials_update ON auth.credentials
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -357,27 +327,21 @@ DROP POLICY IF EXISTS auth_grants_select ON auth.grants;
 CREATE POLICY auth_grants_select ON auth.grants
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_grants_insert ON auth.grants;
 CREATE POLICY auth_grants_insert ON auth.grants
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 DROP POLICY IF EXISTS auth_grants_update ON auth.grants;
 CREATE POLICY auth_grants_update ON auth.grants
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -403,9 +367,7 @@ DROP POLICY IF EXISTS auth_regulatory_overlays_select ON auth.regulatory_overlay
 CREATE POLICY auth_regulatory_overlays_select ON auth.regulatory_overlays
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -414,9 +376,7 @@ DROP POLICY IF EXISTS auth_regulatory_overlays_insert ON auth.regulatory_overlay
 CREATE POLICY auth_regulatory_overlays_insert ON auth.regulatory_overlays
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -424,9 +384,7 @@ DROP POLICY IF EXISTS auth_regulatory_overlays_update ON auth.regulatory_overlay
 CREATE POLICY auth_regulatory_overlays_update ON auth.regulatory_overlays
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -434,9 +392,7 @@ DROP POLICY IF EXISTS auth_regulatory_overlays_delete ON auth.regulatory_overlay
 CREATE POLICY auth_regulatory_overlays_delete ON auth.regulatory_overlays
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR env_id = sentin8_current_env_id()
+        AND (env_id = sentin8_current_env_id()
         )
     );
 
@@ -582,9 +538,7 @@ DROP POLICY IF EXISTS auth_oauth_clients_select_policy ON auth.oauth_clients;
 CREATE POLICY auth_oauth_clients_select_policy ON auth.oauth_clients
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
             -- Platform plane (mirrors sys_environments_select): auth's
             -- authorize/PAR/DCR paths resolve a client by client_id from the
             -- SYSTEM env context (`with_client_env`) - a hostname-routed
@@ -601,9 +555,7 @@ DROP POLICY IF EXISTS auth_oauth_clients_insert_policy ON auth.oauth_clients;
 CREATE POLICY auth_oauth_clients_insert_policy ON auth.oauth_clients
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -611,16 +563,12 @@ DROP POLICY IF EXISTS auth_oauth_clients_update_policy ON auth.oauth_clients;
 CREATE POLICY auth_oauth_clients_update_policy ON auth.oauth_clients
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     )
     WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -628,9 +576,7 @@ DROP POLICY IF EXISTS auth_oauth_clients_delete_policy ON auth.oauth_clients;
 CREATE POLICY auth_oauth_clients_delete_policy ON auth.oauth_clients
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -656,9 +602,7 @@ DROP POLICY IF EXISTS auth_api_keys_select_policy ON auth.api_keys;
 CREATE POLICY auth_api_keys_select_policy ON auth.api_keys
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -669,9 +613,7 @@ DROP POLICY IF EXISTS auth_api_keys_insert_policy ON auth.api_keys;
 CREATE POLICY auth_api_keys_insert_policy ON auth.api_keys
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -679,9 +621,7 @@ DROP POLICY IF EXISTS auth_api_keys_update_policy ON auth.api_keys;
 CREATE POLICY auth_api_keys_update_policy ON auth.api_keys
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -689,9 +629,7 @@ DROP POLICY IF EXISTS auth_api_keys_delete_policy ON auth.api_keys;
 CREATE POLICY auth_api_keys_delete_policy ON auth.api_keys
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -782,9 +720,7 @@ DROP POLICY IF EXISTS auth_roles_select_policy ON auth.roles;
 CREATE POLICY auth_roles_select_policy ON auth.roles
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
             -- Platform plane (mirrors auth_oauth_clients_select_policy):
             -- the live identity resolution (sessions::fetch_role_scopes /
             -- user_role_names) resolves a user's RBAC closure from the
@@ -797,9 +733,7 @@ DROP POLICY IF EXISTS auth_roles_insert_policy ON auth.roles;
 CREATE POLICY auth_roles_insert_policy ON auth.roles
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -807,9 +741,7 @@ DROP POLICY IF EXISTS auth_roles_update_policy ON auth.roles;
 CREATE POLICY auth_roles_update_policy ON auth.roles
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -817,9 +749,7 @@ DROP POLICY IF EXISTS auth_roles_delete_policy ON auth.roles;
 CREATE POLICY auth_roles_delete_policy ON auth.roles
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -843,9 +773,7 @@ DROP POLICY IF EXISTS auth_user_roles_select ON auth.user_roles;
 CREATE POLICY auth_user_roles_select ON auth.user_roles
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (
+        AND ((
                 -- SEC-2.4.7 - direct env scoping (junction carries env_id)
                 auth.user_roles.env_id = sentin8_current_env_id()
                 OR EXISTS (
@@ -865,9 +793,7 @@ DROP POLICY IF EXISTS auth_user_roles_insert ON auth.user_roles;
 CREATE POLICY auth_user_roles_insert ON auth.user_roles
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (
+        AND ((
                 auth.user_roles.env_id = sentin8_current_env_id()
                 OR EXISTS (
                     SELECT 1 FROM auth.roles r
@@ -882,9 +808,7 @@ DROP POLICY IF EXISTS auth_user_roles_delete ON auth.user_roles;
 CREATE POLICY auth_user_roles_delete ON auth.user_roles
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.roles r
                 WHERE r.id = auth.user_roles.role_id
                  
@@ -914,9 +838,7 @@ DROP POLICY IF EXISTS auth_groups_select_policy ON auth.groups;
 CREATE POLICY auth_groups_select_policy ON auth.groups
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
             -- Platform plane: user_group_names / group-provisioning
             -- resolution read cross-env from the SYSTEM context.
             OR (sentin8_current_env_id() = '00000000-0000-0000-0000-000000000002'::uuid)
@@ -927,9 +849,7 @@ DROP POLICY IF EXISTS auth_groups_insert_policy ON auth.groups;
 CREATE POLICY auth_groups_insert_policy ON auth.groups
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -937,9 +857,7 @@ DROP POLICY IF EXISTS auth_groups_update_policy ON auth.groups;
 CREATE POLICY auth_groups_update_policy ON auth.groups
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -947,9 +865,7 @@ DROP POLICY IF EXISTS auth_groups_delete_policy ON auth.groups;
 CREATE POLICY auth_groups_delete_policy ON auth.groups
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -972,9 +888,7 @@ DROP POLICY IF EXISTS auth_group_members_select ON auth.group_members;
 CREATE POLICY auth_group_members_select ON auth.group_members
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.groups g
                 WHERE g.id = auth.group_members.group_id
                   AND g.env_id = sentin8_current_env_id()
@@ -989,9 +903,7 @@ DROP POLICY IF EXISTS auth_group_members_insert ON auth.group_members;
 CREATE POLICY auth_group_members_insert ON auth.group_members
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.groups g
                 WHERE g.id = auth.group_members.group_id
                   AND g.env_id = sentin8_current_env_id()
@@ -1005,9 +917,7 @@ DROP POLICY IF EXISTS auth_group_members_delete ON auth.group_members;
 CREATE POLICY auth_group_members_delete ON auth.group_members
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.groups g
                 WHERE g.id = auth.group_members.group_id
                   AND g.env_id = sentin8_current_env_id()
@@ -1038,9 +948,7 @@ DROP POLICY IF EXISTS auth_group_roles_select ON auth.group_roles;
 CREATE POLICY auth_group_roles_select ON auth.group_roles
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (
+        AND ((
                 EXISTS (
                     SELECT 1 FROM auth.groups g
                     WHERE g.id = auth.group_roles.group_id
@@ -1062,9 +970,7 @@ DROP POLICY IF EXISTS auth_group_roles_insert ON auth.group_roles;
 CREATE POLICY auth_group_roles_insert ON auth.group_roles
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (
+        AND ((
                 EXISTS (
                     SELECT 1 FROM auth.groups g
                     WHERE g.id = auth.group_roles.group_id
@@ -1086,9 +992,7 @@ DROP POLICY IF EXISTS auth_group_roles_delete ON auth.group_roles;
 CREATE POLICY auth_group_roles_delete ON auth.group_roles
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (
+        AND ((
                 EXISTS (
                     SELECT 1 FROM auth.groups g
                     WHERE g.id = auth.group_roles.group_id
@@ -1130,9 +1034,7 @@ DROP POLICY IF EXISTS auth_client_roles_select_policy ON auth.client_roles;
 CREATE POLICY auth_client_roles_select_policy ON auth.client_roles
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1141,9 +1043,7 @@ DROP POLICY IF EXISTS auth_client_roles_insert_policy ON auth.client_roles;
 CREATE POLICY auth_client_roles_insert_policy ON auth.client_roles
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1151,9 +1051,7 @@ DROP POLICY IF EXISTS auth_client_roles_update_policy ON auth.client_roles;
 CREATE POLICY auth_client_roles_update_policy ON auth.client_roles
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1161,9 +1059,7 @@ DROP POLICY IF EXISTS auth_client_roles_delete_policy ON auth.client_roles;
 CREATE POLICY auth_client_roles_delete_policy ON auth.client_roles
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1196,9 +1092,7 @@ DROP POLICY IF EXISTS auth_federated_credentials_select_policy ON auth.federated
 CREATE POLICY auth_federated_credentials_select_policy ON auth.federated_credentials
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1207,9 +1101,7 @@ DROP POLICY IF EXISTS auth_federated_credentials_insert_policy ON auth.federated
 CREATE POLICY auth_federated_credentials_insert_policy ON auth.federated_credentials
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1217,9 +1109,7 @@ DROP POLICY IF EXISTS auth_federated_credentials_update_policy ON auth.federated
 CREATE POLICY auth_federated_credentials_update_policy ON auth.federated_credentials
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1227,9 +1117,7 @@ DROP POLICY IF EXISTS auth_federated_credentials_delete_policy ON auth.federated
 CREATE POLICY auth_federated_credentials_delete_policy ON auth.federated_credentials
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1257,9 +1145,7 @@ DROP POLICY IF EXISTS auth_audit_select_policy ON auth.audit_events;
 CREATE POLICY auth_audit_select_policy ON auth.audit_events
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1270,9 +1156,7 @@ DROP POLICY IF EXISTS auth_audit_insert_policy ON auth.audit_events;
 CREATE POLICY auth_audit_insert_policy ON auth.audit_events
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1280,9 +1164,7 @@ DROP POLICY IF EXISTS auth_audit_update_policy ON auth.audit_events;
 CREATE POLICY auth_audit_update_policy ON auth.audit_events
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1290,9 +1172,7 @@ DROP POLICY IF EXISTS auth_audit_delete_policy ON auth.audit_events;
 CREATE POLICY auth_audit_delete_policy ON auth.audit_events
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1404,21 +1284,18 @@ CREATE POLICY auth_security_profiles_select ON auth.security_profiles
     FOR SELECT USING (
         (scope = 'platform')
         OR (sentin8_current_env_id() = env_id)
-        OR (sentin8_bypass_rls())
     );
 DROP POLICY IF EXISTS auth_security_profiles_insert ON auth.security_profiles;
 CREATE POLICY auth_security_profiles_insert ON auth.security_profiles
     FOR INSERT WITH CHECK (
         (scope = 'platform')
         OR (sentin8_current_env_id() = env_id)
-        OR (sentin8_bypass_rls())
     );
 DROP POLICY IF EXISTS auth_security_profiles_update ON auth.security_profiles;
 CREATE POLICY auth_security_profiles_update ON auth.security_profiles
     FOR UPDATE USING (
         (scope = 'platform')
         OR (sentin8_current_env_id() = env_id)
-        OR (sentin8_bypass_rls())
     );
 -- DELETE: env rows may be dropped by their own env (profile reset to inherit);
 -- platform rows are platform-admin land - no DELETE for them (the admin API
@@ -1473,9 +1350,7 @@ DROP POLICY IF EXISTS auth_mfa_factors_select ON auth.mfa_factors;
 CREATE POLICY auth_mfa_factors_select ON auth.mfa_factors
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id()
+        AND ((env_id = sentin8_current_env_id()
                 AND env_id = sentin8_current_env_id())
         )
     );
@@ -1484,9 +1359,7 @@ DROP POLICY IF EXISTS auth_mfa_factors_insert ON auth.mfa_factors;
 CREATE POLICY auth_mfa_factors_insert ON auth.mfa_factors
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id()
+        AND ((env_id = sentin8_current_env_id()
                 AND env_id = sentin8_current_env_id())
         )
     );
@@ -1495,9 +1368,7 @@ DROP POLICY IF EXISTS auth_mfa_factors_update ON auth.mfa_factors;
 CREATE POLICY auth_mfa_factors_update ON auth.mfa_factors
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id()
+        AND ((env_id = sentin8_current_env_id()
                 AND env_id = sentin8_current_env_id())
         )
     );
@@ -1506,9 +1377,7 @@ DROP POLICY IF EXISTS auth_mfa_factors_delete ON auth.mfa_factors;
 CREATE POLICY auth_mfa_factors_delete ON auth.mfa_factors
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id()
+        AND ((env_id = sentin8_current_env_id()
                 AND env_id = sentin8_current_env_id())
         )
     );
@@ -1538,9 +1407,7 @@ DROP POLICY IF EXISTS auth_mfa_challenges_select ON auth.mfa_challenges;
 CREATE POLICY auth_mfa_challenges_select ON auth.mfa_challenges
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.mfa_factors f
                 WHERE f.id = auth.mfa_challenges.factor_id
                   AND f.env_id = sentin8_current_env_id()
@@ -1553,9 +1420,7 @@ DROP POLICY IF EXISTS auth_mfa_challenges_insert ON auth.mfa_challenges;
 CREATE POLICY auth_mfa_challenges_insert ON auth.mfa_challenges
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.mfa_factors f
                 WHERE f.id = auth.mfa_challenges.factor_id
                   AND f.env_id = sentin8_current_env_id()
@@ -1568,9 +1433,7 @@ DROP POLICY IF EXISTS auth_mfa_challenges_update ON auth.mfa_challenges;
 CREATE POLICY auth_mfa_challenges_update ON auth.mfa_challenges
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.mfa_factors f
                 WHERE f.id = auth.mfa_challenges.factor_id
                   AND f.env_id = sentin8_current_env_id()
@@ -1583,9 +1446,7 @@ DROP POLICY IF EXISTS auth_mfa_challenges_delete ON auth.mfa_challenges;
 CREATE POLICY auth_mfa_challenges_delete ON auth.mfa_challenges
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.mfa_factors f
                 WHERE f.id = auth.mfa_challenges.factor_id
                   AND f.env_id = sentin8_current_env_id()
@@ -1614,9 +1475,7 @@ DROP POLICY IF EXISTS auth_webauthn_challenges_select ON auth.webauthn_challenge
 CREATE POLICY auth_webauthn_challenges_select ON auth.webauthn_challenges
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.users u
                 WHERE u.id = auth.webauthn_challenges.user_id
                   AND u.env_id = sentin8_current_env_id()
@@ -1629,9 +1488,7 @@ DROP POLICY IF EXISTS auth_webauthn_challenges_insert ON auth.webauthn_challenge
 CREATE POLICY auth_webauthn_challenges_insert ON auth.webauthn_challenges
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.users u
                 WHERE u.id = auth.webauthn_challenges.user_id
                   AND u.env_id = sentin8_current_env_id()
@@ -1643,9 +1500,7 @@ DROP POLICY IF EXISTS auth_webauthn_challenges_update ON auth.webauthn_challenge
 CREATE POLICY auth_webauthn_challenges_update ON auth.webauthn_challenges
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.users u
                 WHERE u.id = auth.webauthn_challenges.user_id
                   AND u.env_id = sentin8_current_env_id()
@@ -1657,9 +1512,7 @@ DROP POLICY IF EXISTS auth_webauthn_challenges_delete ON auth.webauthn_challenge
 CREATE POLICY auth_webauthn_challenges_delete ON auth.webauthn_challenges
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.users u
                 WHERE u.id = auth.webauthn_challenges.user_id
                   AND u.env_id = sentin8_current_env_id()
@@ -1695,9 +1548,7 @@ DROP POLICY IF EXISTS auth_tokens_select ON auth.tokens;
 CREATE POLICY auth_tokens_select ON auth.tokens
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1705,9 +1556,7 @@ DROP POLICY IF EXISTS auth_tokens_insert ON auth.tokens;
 CREATE POLICY auth_tokens_insert ON auth.tokens
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1715,9 +1564,7 @@ DROP POLICY IF EXISTS auth_tokens_update ON auth.tokens;
 CREATE POLICY auth_tokens_update ON auth.tokens
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1725,9 +1572,7 @@ DROP POLICY IF EXISTS auth_tokens_delete ON auth.tokens;
 CREATE POLICY auth_tokens_delete ON auth.tokens
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1780,9 +1625,7 @@ DROP POLICY IF EXISTS auth_enterprise_conn_select ON auth.enterprise_connections
 CREATE POLICY auth_enterprise_conn_select ON auth.enterprise_connections
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1790,9 +1633,7 @@ DROP POLICY IF EXISTS auth_enterprise_conn_insert ON auth.enterprise_connections
 CREATE POLICY auth_enterprise_conn_insert ON auth.enterprise_connections
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1800,9 +1641,7 @@ DROP POLICY IF EXISTS auth_enterprise_conn_update ON auth.enterprise_connections
 CREATE POLICY auth_enterprise_conn_update ON auth.enterprise_connections
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1810,9 +1649,7 @@ DROP POLICY IF EXISTS auth_enterprise_conn_delete ON auth.enterprise_connections
 CREATE POLICY auth_enterprise_conn_delete ON auth.enterprise_connections
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1852,9 +1689,7 @@ DROP POLICY IF EXISTS auth_sso_sessions_select ON auth.sso_sessions;
 CREATE POLICY auth_sso_sessions_select ON auth.sso_sessions
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1862,9 +1697,7 @@ DROP POLICY IF EXISTS auth_sso_sessions_insert ON auth.sso_sessions;
 CREATE POLICY auth_sso_sessions_insert ON auth.sso_sessions
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1872,9 +1705,7 @@ DROP POLICY IF EXISTS auth_sso_sessions_update ON auth.sso_sessions;
 CREATE POLICY auth_sso_sessions_update ON auth.sso_sessions
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1882,9 +1713,7 @@ DROP POLICY IF EXISTS auth_sso_sessions_delete ON auth.sso_sessions;
 CREATE POLICY auth_sso_sessions_delete ON auth.sso_sessions
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -1913,9 +1742,7 @@ DROP POLICY IF EXISTS auth_actor_events_select ON auth.actor_events;
 CREATE POLICY auth_actor_events_select ON auth.actor_events
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (actor_user_id IN (
+        AND ((actor_user_id IN (
                 SELECT id FROM auth.users
                 WHERE env_id = sentin8_current_env_id()
             ))
@@ -1930,9 +1757,7 @@ DROP POLICY IF EXISTS auth_actor_events_insert ON auth.actor_events;
 CREATE POLICY auth_actor_events_insert ON auth.actor_events
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (actor_user_id IN (
+        AND ((actor_user_id IN (
                 SELECT id FROM auth.users
                 WHERE env_id = sentin8_current_env_id()
             ))
@@ -1943,9 +1768,7 @@ DROP POLICY IF EXISTS auth_actor_events_update ON auth.actor_events;
 CREATE POLICY auth_actor_events_update ON auth.actor_events
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (actor_user_id IN (
+        AND ((actor_user_id IN (
                 SELECT id FROM auth.users
                 WHERE env_id = sentin8_current_env_id()
             ))
@@ -1995,9 +1818,7 @@ DROP POLICY IF EXISTS auth_webhook_endpoints_select ON auth.webhook_endpoints;
 CREATE POLICY auth_webhook_endpoints_select ON auth.webhook_endpoints
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2005,9 +1826,7 @@ DROP POLICY IF EXISTS auth_webhook_endpoints_insert ON auth.webhook_endpoints;
 CREATE POLICY auth_webhook_endpoints_insert ON auth.webhook_endpoints
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2015,9 +1834,7 @@ DROP POLICY IF EXISTS auth_webhook_endpoints_update ON auth.webhook_endpoints;
 CREATE POLICY auth_webhook_endpoints_update ON auth.webhook_endpoints
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2025,9 +1842,7 @@ DROP POLICY IF EXISTS auth_webhook_endpoints_delete ON auth.webhook_endpoints;
 CREATE POLICY auth_webhook_endpoints_delete ON auth.webhook_endpoints
     FOR DELETE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2062,9 +1877,7 @@ DROP POLICY IF EXISTS auth_webhook_outbox_select ON auth.webhook_outbox;
 CREATE POLICY auth_webhook_outbox_select ON auth.webhook_outbox
     FOR SELECT USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2072,9 +1885,7 @@ DROP POLICY IF EXISTS auth_webhook_outbox_insert ON auth.webhook_outbox;
 CREATE POLICY auth_webhook_outbox_insert ON auth.webhook_outbox
     FOR INSERT WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2082,9 +1893,7 @@ DROP POLICY IF EXISTS auth_webhook_outbox_update ON auth.webhook_outbox;
 CREATE POLICY auth_webhook_outbox_update ON auth.webhook_outbox
     FOR UPDATE USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR (env_id = sentin8_current_env_id())
+        AND ((env_id = sentin8_current_env_id())
         )
     );
 
@@ -2123,11 +1932,10 @@ CREATE POLICY auth_role_nesting_select_policy ON auth.role_nesting
     FOR SELECT USING (
         sentin8_context_initialized()
         AND (
-            sentin8_bypass_rls()
             -- SEC-2.4.7 - the PARENT role's env must match the caller's
             -- env (the previous empty EXISTS made nesting edges visible to
             -- any tenant context).
-            OR EXISTS (
+            EXISTS (
                 SELECT 1 FROM auth.roles r
                 WHERE r.id = auth.role_nesting.parent_role_id
                   AND r.env_id = sentin8_current_env_id()
@@ -2234,10 +2042,10 @@ BEGIN
                 'CREATE POLICY %I_write_policy ON sentin8.%I
                  FOR ALL USING (
                      sentin8_context_initialized()
-                     AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+                     AND (env_id = sentin8_current_env_id())
                  ) WITH CHECK (
                      sentin8_context_initialized()
-                     AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+                     AND (env_id = sentin8_current_env_id())
                  )', t, t);
         EXCEPTION WHEN OTHERS THEN
             RAISE NOTICE 'write policy for % skipped: %', t, SQLERRM;
@@ -2250,10 +2058,10 @@ DROP POLICY IF EXISTS auth_users_write_policy ON auth.users;
 CREATE POLICY auth_users_write_policy ON auth.users
     FOR ALL USING (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     ) WITH CHECK (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     );
 
 -- Roles / groups (env-scoped) - write policies.
@@ -2261,19 +2069,19 @@ DROP POLICY IF EXISTS auth_roles_write_policy ON auth.roles;
 CREATE POLICY auth_roles_write_policy ON auth.roles
     FOR ALL USING (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     ) WITH CHECK (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     );
 DROP POLICY IF EXISTS auth_groups_write_policy ON auth.groups;
 CREATE POLICY auth_groups_write_policy ON auth.groups
     FOR ALL USING (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     ) WITH CHECK (
         sentin8_context_initialized()
-        AND (sentin8_bypass_rls() OR env_id = sentin8_current_env_id())
+        AND (env_id = sentin8_current_env_id())
     );
 
 -- Role nesting (no env column - gate on the PARENT role's env, matching the
@@ -2284,9 +2092,7 @@ DROP POLICY IF EXISTS auth_role_nesting_write_policy ON auth.role_nesting;
 CREATE POLICY auth_role_nesting_write_policy ON auth.role_nesting
     FOR ALL USING (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.roles r
                 WHERE r.id = auth.role_nesting.parent_role_id
                   AND r.env_id = sentin8_current_env_id()
@@ -2294,9 +2100,7 @@ CREATE POLICY auth_role_nesting_write_policy ON auth.role_nesting
         )
     ) WITH CHECK (
         sentin8_context_initialized()
-        AND (
-            sentin8_bypass_rls()
-            OR EXISTS (
+        AND (EXISTS (
                 SELECT 1 FROM auth.roles r
                 WHERE r.id = auth.role_nesting.parent_role_id
                   AND r.env_id = sentin8_current_env_id()
@@ -2915,7 +2719,7 @@ CREATE POLICY post_outbox_dml ON auth.post_outbox
 -- per-env context and drains each row's read/update under it.
 CREATE OR REPLACE FUNCTION auth.auth_post_outbox_unpushed_envs()
     RETURNS TABLE (env_id UUID)
-LANGUAGE plpgsql SECURITY DEFINER AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = auth, public, pg_temp AS $fn$
 BEGIN
     RETURN QUERY SELECT DISTINCT o.env_id FROM post_outbox o WHERE o.pushed = false;
 END;

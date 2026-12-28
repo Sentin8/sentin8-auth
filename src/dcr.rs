@@ -692,10 +692,11 @@ pub async fn register(
         let bad = if !sector.starts_with("https://") {
             Some("sector_identifier_uri must be https".to_string())
         } else {
+            // the sector_identifier_uri is client-supplied; ride the
+            // egress guard (https only, no redirects, bounded, interior
+            // addresses refused after resolution).
             match tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                reqwest::Client::builder()
-                    .timeout(std::time::Duration::from_secs(8))
-                    .build()
+                sentin8::middleware::outbound_fetch::guarded_client()
                     .ok()?
                     .get(sector)
                     .send()

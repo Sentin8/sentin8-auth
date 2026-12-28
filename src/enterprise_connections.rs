@@ -283,7 +283,9 @@ pub async fn create_connection(
         .client_secret
         .as_ref()
         .filter(|s| !s.is_empty())
-        .map(|s| encrypt_secret(&state.config, s.as_bytes()));
+        .map(|s| at_rest_master_key().and_then(|mk| encrypt_secret(&mk, s.as_bytes())))
+        .transpose()
+        .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
 
     let scopes = req
         .scopes
@@ -479,7 +481,9 @@ pub async fn update_connection(
         .client_secret
         .as_ref()
         .filter(|s| !s.is_empty())
-        .map(|s| encrypt_secret(&state.config, s.as_bytes()));
+        .map(|s| at_rest_master_key().and_then(|mk| encrypt_secret(&mk, s.as_bytes())))
+        .transpose()
+        .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
     // tenant context on the same connection (design ).
     let mut conn = state
         .pool
@@ -834,11 +838,16 @@ pub async fn sso_callback(
     let client_secret = conn
         .client_secret_cipher
         .as_ref()
-        .map(|c| String::from_utf8(decrypt_secret(&state.config, c)).unwrap_or_default())
+        .map(|c| match at_rest_master_key().and_then(|mk| decrypt_secret(&mk, c)) {
+            Ok(v) => String::from_utf8(v).unwrap_or_default(),
+            Err(_) => String::new(),
+        })
         .unwrap_or_default();
 
-    // Exchange the code for tokens (server-side).
-    let http = reqwest::Client::new();
+    // Exchange the code for tokens (server-side). The token endpoint is
+    // tenant-supplied (the IdP's); ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client()
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("egress client: {e}")))?;
     let token_res = http
         .post(&token_endpoint)
         .form(&[
@@ -926,7 +935,9 @@ pub async fn sso_callback(
         )
     })?;
 
-    let http = reqwest::Client::new();
+    // the IdP jwks_uri is tenant-supplied; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client()
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("egress client: {e}")))?;
     let jwks_resp = http.get(&jwks_uri).send().await.map_err(|e| {
         (
             StatusCode::BAD_GATEWAY,
@@ -1282,7 +1293,8 @@ async fn find_or_create_sso_user(
 
 /// Fetch an OIDC discovery document and return the requested endpoint URL.
 async fn resolve_oidc_endpoint(discovery_url: &str, field: &str) -> Option<String> {
-    let http = reqwest::Client::new();
+    // the discovery URL is tenant-supplied; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client().ok()?;
     let res = http.get(discovery_url).send().await.ok()?;
     if !res.status().is_success() {
         return None;
@@ -1365,92 +1377,26 @@ fn resolve_issuer(state: &AppState, headers: &HeaderMap) -> String {
     state.config.issuer.clone()
 }
 
-/// Encrypt a secret at rest with the shared AES-256-GCM envelope
-/// (`v2:` prefix, SEC-) - the same scheme as signing keys and DCR
-/// secrets. The master key comes from `SENTIN8_AUTH_MASTER_KEY`.
-///
-/// The column (`client_secret_cipher`) is BYTEA, so the stored form is the
-/// **raw** envelope bytes (`"v2:" || nonce || ct`, [`sentin8::crypto::seal_raw`])
-/// - NOT the base64 TEXT form of [`seal`]. The previous TEXT-as-bytes form was
-/// not recognized by `decrypt_secret` (envelope check failed → XOR garbage).
-fn encrypt_secret(config: &crate::config::AuthConfig, secret: &[u8]) -> Vec<u8> {
-    match (
-        crate::jwks::master_key(),
-        std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").is_ok(),
-    ) {
-        (Some(mk), _) => sentin8::crypto::seal_raw(&mk, secret)
-            .unwrap_or_else(|_| xor_encrypt_secret(config, secret)),
-        (None, true) => {
-            let mk = sentin8::crypto::derive_key(b"sentin8-auth-dev-insecure-key");
-            sentin8::crypto::seal_raw(&mk, secret)
-                .unwrap_or_else(|_| xor_encrypt_secret(config, secret))
-        }
-        (None, false) => xor_encrypt_secret(config, secret),
-    }
+/// The at-rest master key from `SENTIN8_AUTH_MASTER_KEY`; a missing key is an
+/// error, never a fallback.
+fn at_rest_master_key() -> Result<sentin8::crypto::MasterKey, String> {
+    crate::jwks::master_key().ok_or_else(|| {
+        "SENTIN8_AUTH_MASTER_KEY is not set - refusing to store or open a client secret".to_string()
+    })
 }
 
-fn decrypt_secret(config: &crate::config::AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    // Envelope path: `open` recognizes BOTH the raw BYTEA form (literal
-    // "v2:" prefix) and the base64 TEXT form ("djI6..." prefix) - legacy
-    // rows written as TEXT-as-bytes by the pre-`seal_raw` encryptor decrypt
-    // correctly too.
-    let mk = match crate::jwks::master_key() {
-        Some(mk) => Some(mk),
-        None if std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").is_ok() => Some(
-            sentin8::crypto::derive_key(b"sentin8-auth-dev-insecure-key"),
-        ),
-        None => None,
-    };
-    if sentin8::crypto::is_envelope(cipher) {
-        if let Some(mk) = &mk {
-            if let Ok(plain) = sentin8::crypto::open(mk, cipher) {
-                return plain;
-            }
-        }
-    // Envelope bytes but no key / decrypt failure → fall through to the
-    // legacy XOR path rather than returning empty (fail-loud legacy read).
-    } else if let Ok(text) = std::str::from_utf8(cipher) {
-        // Legacy rows stored the TEXT (base64) form into the BYTEA column -
-        // "djI6..." prefix. crypto::open decodes that form natively.
-        if sentin8::crypto::is_envelope_str(text) {
-            if let Some(mk) = &mk {
-                if let Ok(plain) = sentin8::crypto::open_str(mk, text) {
-                    return plain;
-                }
-            }
-        }
-    }
-    // Legacy XOR-era rows are re-encrypted transparently on first read.
-    let plain = xor_decrypt_secret(config, cipher);
-    if let Some(mk) = crate::jwks::master_key() {
-        if let Ok(sealed) = sentin8::crypto::seal_raw(&mk, &plain) {
-            tracing::info!("enterprise connection secret upgraded to v2 AES-GCM envelope");
-            let _ = sealed;
-        }
-    }
-    plain
+/// Seal client-secret bytes into the shared AES-256-GCM envelope.
+/// There is no XOR path.
+fn encrypt_secret(
+    mk: &sentin8::crypto::MasterKey,
+    secret: &[u8],
+) -> Result<Vec<u8>, String> {
+    sentin8::crypto::seal_raw(mk, secret).map_err(|e| format!("seal client secret: {e}"))
 }
 
-/// Legacy XOR-with-issuer scheme - kept only to read pre-envelope rows.
-fn xor_key(config: &crate::config::AuthConfig, label: &str) -> Vec<u8> {
-    use sha2::Digest;
-    let mut hasher = sha2::Sha256::new();
-    hasher.update(config.issuer.as_bytes());
-    hasher.update(label.as_bytes());
-    hasher.finalize().to_vec()
-}
-
-fn xor_encrypt_secret(config: &crate::config::AuthConfig, secret: &[u8]) -> Vec<u8> {
-    let key = xor_key(config, "auth-sso-key");
-    secret
-        .iter()
-        .enumerate()
-        .map(|(i, b)| b ^ key[i % key.len()])
-        .collect()
-}
-
-fn xor_decrypt_secret(config: &crate::config::AuthConfig, cipher: &[u8]) -> Vec<u8> {
-    xor_encrypt_secret(config, cipher) // XOR is symmetric
+/// Open a client-secret envelope. Non-envelope bytes fail closed.
+fn decrypt_secret(mk: &sentin8::crypto::MasterKey, cipher: &[u8]) -> Result<Vec<u8>, String> {
+    sentin8::crypto::open(mk, cipher).map_err(|e| format!("open client secret: {e}"))
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────
@@ -1511,11 +1457,17 @@ mod tests {
 
     #[test]
     fn encrypt_decrypt_secret_round_trip() {
-        let cfg = crate::config::AuthConfig::for_testing();
+        let mk = sentin8::crypto::derive_key(b"sentin8-auth-sso-test-key");
         let secret = b"super-secret-client-secret";
-        let cipher = encrypt_secret(&cfg, secret);
+        let cipher = encrypt_secret(&mk, secret).expect("envelope");
         assert_ne!(cipher, secret);
-        let decrypted = decrypt_secret(&cfg, &cipher);
+        let decrypted = decrypt_secret(&mk, &cipher).expect("open");
         assert_eq!(decrypted, secret);
+    }
+
+    #[test]
+    fn non_envelope_bytes_do_not_decrypt() {
+        let mk = sentin8::crypto::derive_key(b"sentin8-auth-sso-test-key");
+        assert!(decrypt_secret(&mk, b"not-an-envelope").is_err());
     }
 }

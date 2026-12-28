@@ -2175,10 +2175,8 @@ async fn find_or_create_wallet_user(
 /// trust in the signer rides the credential's issuer set, the token
 /// body itself is the transport).
 async fn fetch_status_list_doc(_valkey_url: &str, uri: &str) -> Result<serde_json::Value, String> {
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    // the status list URI is issuer-supplied; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let resp = http
         .get(uri)
         .send()
@@ -2225,10 +2223,8 @@ async fn check_identifier_list(
     let target = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .decode(identifier_b64)
         .map_err(|e| format!("identifier decode: {e}"))?;
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?;
+    // the identifier list URI is issuer-supplied; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let body = http
         .get(uri)
         .send()

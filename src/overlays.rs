@@ -236,10 +236,8 @@ async fn fetch_directory_jwks(
             }
         }
     }
-    let http = reqwest::Client::builder()
-        .danger_accept_invalid_certs(false)
-        .build()
-        .map_err(|e| e.to_string())?;
+    // the directory's jwks_uri is tenant-supplied; ride the egress guard.
+    let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let resp = http
         .get(jwks_uri)
         .send()
