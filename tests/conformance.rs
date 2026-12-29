@@ -146,6 +146,40 @@ async fn sign_up_user(app: &axum::Router) -> (String, String, String) {
     )
 }
 
+/// Fetch the derived CSRF token for a session via `GET /v1/session`.
+///
+/// `GET /v1/session` must NOT echo the session token (hardening §3.22.1,
+/// F17): the CSRF value is an HMAC derived from the session token.
+async fn session_csrf(app: &axum::Router, session_token: &str) -> String {
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/session")
+                .header("cookie", format!("__session={session_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK, "session must resolve");
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(
+        json.get("session_token").is_none(),
+        "GET /v1/session must not echo the session token (F17)"
+    );
+    let csrf = json["csrf_token"]
+        .as_str()
+        .expect("csrf_token present")
+        .to_string();
+    assert_ne!(csrf, session_token, "CSRF value must not be the session token");
+    csrf
+}
+
 /// Register a confidential client (client_secret_post) in the system env.
 async fn register_confidential_client(pool: &PgPool) -> (String, String) {
     let client_id = format!("conf-client-{}", uuid::Uuid::new_v4().simple());
@@ -1653,7 +1687,8 @@ async fn conf_csrf_required_on_cookie_mutations_bearer_exempt() {
         "cookie mutation without X-Sentin8-CSRF must be refused"
     );
 
-    // With the header → allowed.
+    // With the derived CSRF header → allowed.
+    let csrf = session_csrf(&app, &session_token).await;
     let resp = app
         .clone()
         .oneshot(
@@ -1662,7 +1697,7 @@ async fn conf_csrf_required_on_cookie_mutations_bearer_exempt() {
                 .uri("/v1/sign-out")
                 .header("content-type", "application/json")
                 .header("cookie", format!("__session={session_token}"))
-                .header("X-Sentin8-CSRF", &session_token)
+                .header("X-Sentin8-CSRF", &csrf)
                 .body(Body::from("{}"))
                 .unwrap(),
         )
@@ -1672,6 +1707,29 @@ async fn conf_csrf_required_on_cookie_mutations_bearer_exempt() {
         resp.status(),
         StatusCode::OK,
         "CSRF header satisfies the gate"
+    );
+
+    // The session token itself is NOT a valid CSRF value (F17): the CSRF
+    // value is derived, never the credential.
+    let (_e3, _p3, token3) = sign_up_user(&app).await;
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/sign-out")
+                .header("content-type", "application/json")
+                .header("cookie", format!("__session={token3}"))
+                .header("X-Sentin8-CSRF", &token3)
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "the session token must not satisfy the CSRF gate (F17)"
     );
 
     // Bearer callers are exempt (no header needed).

@@ -17,6 +17,50 @@ use uuid::Uuid;
 /// The session cookie constant.
 pub const SESSION_COOKIE: &str = "__session";
 
+/// The CSRF token for a session - an HMAC of the session token id under a
+/// key derived from `SENTIN8_AUTH_MASTER_KEY`, with domain separation.
+///
+/// The CSRF value must NOT be the session token itself: the session token
+/// is the bearer credential (hardening §3.22.1, F17), so returning it in a
+/// response body would hand the caller a credential rather than a
+/// double-submit check. This derived value is only a CSRF check: it grants
+/// nothing on its own (it cannot authenticate a request), so exposing it to
+/// same-origin script while the session token stays HttpOnly is safe.
+///
+/// Returns `None` when `SENTIN8_AUTH_MASTER_KEY` is absent - the cookie
+/// mutation gate then fails closed.
+pub fn csrf_token_for(token_id: &str) -> Option<String> {
+    let master = std::env::var("SENTIN8_AUTH_MASTER_KEY").unwrap_or_default();
+    if master.is_empty() {
+        return None;
+    }
+    // Derive the CSRF key from the master key (domain-separated) so a CSRF
+    // token never equals any other auth-signed value.
+    use base64::Engine;
+    use hmac::{Hmac, Mac};
+    use sha2::{Digest, Sha256};
+    let csrf_key = Sha256::digest(format!("sentin8-auth-csrf-v1|{master}").as_bytes());
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&csrf_key)
+        .expect("HMAC accepts any key length");
+    mac.update(token_id.as_bytes());
+    Some(
+        base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(mac.finalize().into_bytes()),
+    )
+}
+
+/// Constant-time comparison for the CSRF token check.
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut acc = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        acc |= x ^ y;
+    }
+    acc == 0
+}
+
 /// Session row in `sentin8_auth_sessions`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 /// The session type.
@@ -281,20 +325,29 @@ impl Session {
     /// `sentin8-auth.ops.sys.local.sentin8.dev`) so the cookie is shared across the tenant's
     /// subdomains. Use [crate::sessions::cookie_domain_for_host] to derive it
     /// from the request's `Host` header.
+    ///
+    /// `SameSite=Lax` (hardening §3.22.1 item 3, F17): a cross-site request
+    /// (foreign `Origin` or a cross-site iframe/subresource) no longer
+    /// carries the cookie, while a top-level navigation to the auth origin
+    /// (an app redirecting a customer to sign in) still does. The BFF cookies
+    /// use the same `Lax` posture (§3.3).
     /// Handle cookie.
     pub fn cookie(&self, cookie_domain: &str) -> String {
         let max_age = (self.expires_at - Utc::now()).num_seconds().max(0);
         format!(
-            "{}={}; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=None; Max-Age={}",
+            "{}={}; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=Lax; Max-Age={}",
             SESSION_COOKIE, self.token_id, max_age
         )
     }
 
     /// Build a cookie header that clears the session cookie.
+    ///
+    /// The clearing cookie carries the same attributes as [`cookie`]
+    /// (`SameSite=Lax`) so the browser accepts the overwrite.
     /// Handle clear cookie.
     pub fn clear_cookie(cookie_domain: &str) -> String {
         format!(
-            "{}=; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=None; Max-Age=0",
+            "{}=; Path=/; Domain=.{cookie_domain}; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
             SESSION_COOKIE
         )
     }
@@ -380,4 +433,65 @@ pub fn cookie_domain_from_headers(headers: &axum::http::HeaderMap, fallback: &st
         .or_else(|| headers.get("host").and_then(|v| v.to_str().ok()))
         .unwrap_or("");
     cookie_domain_for_host(host, fallback)
+}
+
+#[cfg(test)]
+mod csrf_token_tests {
+    use super::*;
+
+    /// Serialize the master-key env mutations (the shared test variable).
+    fn lock() -> std::sync::MutexGuard<'static, ()> {
+        crate::login_page::test_lock()
+    }
+
+    #[test]
+    fn csrf_token_is_derived_not_the_session_token() {
+        let _g = lock();
+        std::env::set_var("SENTIN8_AUTH_MASTER_KEY", "test-csrf-master-key");
+        let token = "session-token-value-123";
+        let csrf = csrf_token_for(token).expect("csrf token");
+        assert!(!csrf.is_empty());
+        assert_ne!(csrf, token, "the CSRF value must never equal the token");
+        // Deterministic for the same token and key.
+        assert_eq!(csrf, csrf_token_for(token).expect("csrf token"));
+        // Different session tokens derive different CSRF values.
+        assert_ne!(csrf, csrf_token_for("other-token").expect("csrf token"));
+        std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
+    }
+
+    #[test]
+    fn csrf_token_fails_closed_without_the_master_key() {
+        let _g = lock();
+        std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
+        assert!(csrf_token_for("session-token-value-123").is_none());
+    }
+
+    #[test]
+    fn cookie_uses_same_site_lax() {
+        // hardening 3.22.1: the session cookie is SameSite=Lax, not None.
+        assert!(SESSION_COOKIE == "__session");
+        let row = Session {
+            id: Uuid::nil(),
+            user_id: Uuid::nil(),
+            env_id: Uuid::nil(),
+            token_id: "tok".into(),
+            refresh_token: None,
+            status: "active".into(),
+            expires_at: Utc::now() + Duration::seconds(60),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        let c = row.cookie("example.dev");
+        assert!(c.contains("SameSite=Lax;"), "{c}");
+        assert!(!c.contains("SameSite=None"), "{c}");
+        let clear = Session::clear_cookie("example.dev");
+        assert!(clear.contains("SameSite=Lax;"), "{clear}");
+    }
+
+    #[test]
+    fn constant_time_eq_matches_equality() {
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"ab"));
+    }
 }

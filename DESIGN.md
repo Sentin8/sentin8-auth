@@ -401,6 +401,24 @@ enforcement follows the session STATUS, not cookie delivery. The
 `needs_mfa` sign-in response carries the wire fields the UI parses:
 `{status: "needs_mfa", pending_token_id, factor_id}`.
 
+**Cookie and CSRF posture (hardening §3.22.1, F17).** `__session` is
+`HttpOnly; Secure; SameSite=Lax` on the registrable domain - `Lax` (not
+`None`) so a cross-site request no longer carries the cookie while a
+top-level navigation to the auth origin (an app sending a customer to
+sign in) still does. Cookie-authenticated mutations require the
+`X-Sentin8-CSRF` header, whose value is the session's DERIVED CSRF token
+(`sessions::csrf_token_for`: an HMAC of the session token id under a key
+derived from `SENTIN8_AUTH_MASTER_KEY`, domain-separated
+`sentin8-auth-csrf-v1|...`). It is NOT the session token: the session
+token is the bearer credential and is never echoed by `GET /v1/session`.
+The derived value is a pure double-submit check that grants nothing on
+its own, so exposing it to same-origin script while the session token
+stays HttpOnly is safe. The sign-in response carries `csrf_token` for the
+browser, and `GET /v1/session` returns `csrf_token` (never
+`session_token`). `check_csrf` compares in constant time and fails closed
+(`403`) when the master key is absent; Bearer callers stay exempt because
+`Authorization` is already a custom header a cross-site form cannot set.
+
 **Device-flow session gate (RFC 8628 §3.3).** `/device/verify` accepts
 only an `active` session - a `pending_mfa` session is rejected with 401
 "mfa required", so a password alone can never approve a device for an

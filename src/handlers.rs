@@ -75,6 +75,12 @@ pub struct SignInResponse {
     /// and cannot be read by JavaScript).
     /// The token.
     pub token: String,
+    /// The derived CSRF token for cookie-authenticated mutations
+    /// (`X-Sentin8-CSRF`), NOT the session token (hardening §3.22.1, F17):
+    /// it is a double-submit check that grants nothing on its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    /// The CSRF token.
+    pub csrf_token: Option<String>,
     /// The email.
     pub email: String,
     /// The first name.
@@ -305,6 +311,7 @@ pub async fn sign_in(
         user_id: user.id,
         session_id: session.id,
         token: token_id.clone(),
+        csrf_token: crate::sessions::csrf_token_for(&token_id),
         email: user.email,
         first_name: user.first_name,
         last_name: user.last_name,
@@ -593,6 +600,7 @@ pub async fn sign_up(
         user_id,
         session_id: session.id,
         token: token_id.clone(),
+        csrf_token: crate::sessions::csrf_token_for(&token_id),
         email,
         first_name: req.first_name,
         last_name: req.last_name,
@@ -619,15 +627,14 @@ pub struct SessionInfo {
     pub session_id: Uuid,
     /// env identifier.
     pub env_id: Uuid,
-    /// expires time.
+    /// Session information.
     pub expires_at: chrono::DateTime<chrono::Utc>,
-    /// Session token id - the CSRF header value for
-    /// cookie-authenticated SPA mutations after a page reload. Same-origin
-    /// exposure only, identical to the sign-in response body. Optional so
-    /// older internal callers parsing this struct stay compatible.
+    /// The derived CSRF token for cookie-authenticated SPA mutations after
+    /// a page reload. NOT the session token (hardening §3.22.1, F17): it is
+    /// a double-submit check that grants nothing on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
-    /// The session token.
-    pub session_token: Option<String>,
+    /// The CSRF token.
+    pub csrf_token: Option<String>,
     /// Operator email (greeting on the device-approval page). Optional.
     #[serde(skip_serializing_if = "Option::is_none")]
     /// The email.
@@ -660,22 +667,22 @@ pub async fn get_session(
 
     match session {
         Some(s) if s.is_valid() => {
-            // Same-origin SPA use only: the token id is the CSRF
-            // header value for cookie-authenticated mutations after a page
-            // reload (the sign-in response body is not in flight anymore).
-            // Same exposure as the sign-in response body - never a new
-            // secret. email rides along so pages can greet the operator.
+            // The CSRF value is DERIVED from the session (never the session
+            // token itself - hardening §3.22.1, F17). email rides along so
+            // pages can greet the operator.
             let email = sqlx::query!(r#"SELECT email FROM users WHERE id = $1"#, s.user_id,)
                 .fetch_optional(&state.pool)
                 .await
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
                 .map(|u| u.email);
+            let csrf_token = crate::sessions::csrf_token_for(&s.token_id)
+                .ok_or((StatusCode::SERVICE_UNAVAILABLE, "signing key absent".to_string()))?;
             Ok(Json(SessionInfo {
                 user_id: s.user_id,
                 session_id: s.id,
                 env_id: s.env_id,
                 expires_at: s.expires_at,
-                session_token: Some(s.token_id.clone()),
+                csrf_token: Some(csrf_token),
                 email,
             }))
         }
@@ -2241,9 +2248,13 @@ pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
 /// A cross-site form POST cannot set custom headers, so requiring the
 /// `X-Sentin8-CSRF` header defeats it. Bearer-token callers are exempt -
 /// the `Authorization` header is itself a custom header a form cannot set.
-/// The header value is the session token id (the SPA reads it from the
-/// sign-in response body); the server compares it against the resolved
-/// session inside the handler via [`require_csrf_or_bearer`].
+///
+/// The header value is the session's DERIVED CSRF token
+/// (`sessions::csrf_token_for`), not the session token itself (hardening
+/// §3.22.1, F17): the session token is the bearer credential, so it is never
+/// echoed; the derived value is only a double-submit check and grants
+/// nothing on its own. Compared in constant time against the session's
+/// expected value; a missing master key fails closed (403).
 ///
 /// Returns `Err(403)` when the request is cookie-authenticated and the
 /// header is missing, or present but does not match the session token.
@@ -2256,6 +2267,12 @@ pub fn check_csrf(headers: &HeaderMap, session_token: &str) -> Result<(), (Statu
     if bearer.is_some() {
         return Ok(());
     }
+    let Some(expected) = crate::sessions::csrf_token_for(session_token) else {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "CSRF check unavailable: signing key absent".into(),
+        ));
+    };
     match headers
         .get("X-Sentin8-CSRF")
         .and_then(|v| v.to_str().ok())
@@ -2265,7 +2282,7 @@ pub fn check_csrf(headers: &HeaderMap, session_token: &str) -> Result<(), (Statu
             StatusCode::FORBIDDEN,
             "X-Sentin8-CSRF header required for cookie-authenticated mutations".into(),
         )),
-        Some(v) if v == session_token => Ok(()),
+        Some(v) if crate::sessions::constant_time_eq(v.as_bytes(), expected.as_bytes()) => Ok(()),
         Some(_) => Err((StatusCode::FORBIDDEN, "X-Sentin8-CSRF mismatch".into())),
     }
 }
