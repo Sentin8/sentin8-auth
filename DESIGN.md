@@ -345,6 +345,9 @@ erDiagram
   `actor_revocations` and `signing_keys` gated on the SYSTEM-env context).
   The only no-RLS exception is `m2m_scope_grants` (the anonymous DCR
   endpoint evaluates it server-side; rows are enroll-provisioned).
+  `m2m_dcr_credentials` is retired (workload credential material lives with
+  the workload) and the init schema drops it so a re-applied init removes
+  any pre-existing table and its grants.
   Context setting is `async` + `.await`ed and transaction-local on the
   SAME connection as the query (§5). The context-free relay paths (the
   post pusher and the webhook relay) enumerate pending envs through an

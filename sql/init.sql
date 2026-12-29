@@ -637,6 +637,13 @@ CREATE POLICY auth_api_keys_delete_policy ON auth.api_keys
 -- A Role is a named bundle of scopes (permissions). Users are assigned Roles
 -- (directly via auth.user_roles, or transitively via a Group). Roles may be
 -- nested so that a parent Role inherits the scopes of its child Roles.
+
+-- The auth.m2m_dcr_credentials table is retired (auth DESIGN §4.3c): workload
+-- credential material lives with the workload, never in an auth-side table.
+-- The DROP is unconditional so a re-applied init removes any pre-existing
+-- table and its grants; it is a no-op on a fresh database.
+DROP TABLE IF EXISTS auth.m2m_dcr_credentials CASCADE;
+
 -- ── M2M DCR scope grants (auth design §4.3c target state) ──
 -- Certificate-bound DCR: a `client_credentials`-only registration is
 -- accepted only when the TLS handshake carries an Acme-signed client
