@@ -1207,6 +1207,10 @@ pub async fn branding_font(
         Ok(c) => c,
         Err(_) => return not_found(),
     };
+    if sentin8::middleware::outbound_fetch::validate_target(url).is_err() {
+        tracing::warn!(%env_id, "branding font: target refused by the egress guard");
+        return not_found();
+    }
 
     let resp = match client.get(url).send().await {
         Ok(r) if r.status().is_success() => r,

@@ -283,6 +283,7 @@ pub async fn fanout_backchannel_logout(
 /// Uses `application/x-www-form-urlencoded` with `logout_token=<JWT>`.
 async fn send_logout_token(uri: &str, token: &str) -> Result<(), String> {
     // the backchannel_logout_uri is client-supplied; ride the egress guard.
+    sentin8::middleware::outbound_fetch::validate_target(uri).map_err(|e| e.to_string())?;
     let client = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
 
     let resp = client

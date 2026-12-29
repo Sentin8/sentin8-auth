@@ -845,7 +845,11 @@ pub async fn sso_callback(
         .unwrap_or_default();
 
     // Exchange the code for tokens (server-side). The token endpoint is
-    // tenant-supplied (the IdP's); ride the egress guard.
+    // tenant-supplied (the IdP's); ride the egress guard. Validate the
+    // target eagerly: a literal interior address is refused before the
+    // connector (hardening §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(&token_endpoint)
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("token endpoint refused: {e}")))?;
     let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("egress client: {e}")))?;
     let token_res = http
@@ -935,7 +939,11 @@ pub async fn sso_callback(
         )
     })?;
 
-    // the IdP jwks_uri is tenant-supplied; ride the egress guard.
+    // the IdP jwks_uri is tenant-supplied; ride the egress guard. Validate
+    // the target eagerly: a literal interior address is refused before the
+    // connector (hardening §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(&jwks_uri)
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("IdP jwks_uri refused: {e}")))?;
     let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("egress client: {e}")))?;
     let jwks_resp = http.get(&jwks_uri).send().await.map_err(|e| {
@@ -1293,7 +1301,10 @@ async fn find_or_create_sso_user(
 
 /// Fetch an OIDC discovery document and return the requested endpoint URL.
 async fn resolve_oidc_endpoint(discovery_url: &str, field: &str) -> Option<String> {
-    // the discovery URL is tenant-supplied; ride the egress guard.
+    // the discovery URL is tenant-supplied; ride the egress guard. Validate
+    // the target eagerly: a literal interior address is refused before the
+    // connector (hardening §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(discovery_url).ok()?;
     let http = sentin8::middleware::outbound_fetch::guarded_client().ok()?;
     let res = http.get(discovery_url).send().await.ok()?;
     if !res.status().is_success() {

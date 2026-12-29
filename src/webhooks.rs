@@ -703,6 +703,30 @@ async fn relay_tick(state: &AppState, http: &reqwest::Client) -> Result<(), anyh
             }))?;
             let signature = sign_payload(&secret, &body);
 
+            // The endpoint URL is tenant-supplied; validate the target
+            // eagerly so a literal interior address (for example
+            // https://127.0.0.1/...) is refused before the connector
+            // (hardening §3.22.7 - the guarded resolver is never consulted
+            // for a numeric host).
+            if let Err(e) =
+                sentin8::middleware::outbound_fetch::validate_target(&endpoint.url)
+            {
+                tracing::warn!(%env_id, url = %endpoint.url, error = %e, "webhook target refused by the egress guard");
+                let _ = with_env_context(&state.pool, env_id, |tx| {
+                    Box::pin(async move {
+                        let _ = sqlx::query!(
+                            r#"UPDATE webhook_outbox SET failed_at = now() WHERE id = $1"#,
+                            row.id,
+                        )
+                        .execute(tx)
+                        .await;
+                        Ok(())
+                    })
+                })
+                .await;
+                continue;
+            }
+
             let start = std::time::Instant::now();
             let res = http
                 .post(&endpoint.url)

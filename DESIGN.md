@@ -483,7 +483,7 @@ In brief:
 | wallet | `/oauth/credential`, `/oauth/deferred_credential`, `/oauth/nonce`, `/oauth/notifications`, `/oauth/vp/response`, `/oauth/credentials/*` | bearer/DPoP + proof verification (OID4VCI §7.2) / VP verified (SD-JWT) |
 | consent | `/v1/auth/consent/*` | session-validated; proxied to owning vertical |
 | admin | `/v1/admin/*` + SDUI UI | `route_guard` + Shield |
-| provisioning | `/v1/admin/provision/*` | admin bearer + target-env header, idempotent upserts |
+| provisioning | `/v1/admin/provision/*` | admin bearer + target-env header, idempotent upserts; `org_memberships`/`membership_remove`/`teardown` are the owner reads/writes sys uses instead of touching `auth` tables (hardening §3.22.8) |
 | SCIM | `/scim/v2/*` | `sentin8:scim:read`/`write` (RFC 7644 §2.2) |
 | recovery | `/v1/password/reset(+confirm)`, `/v1/email/verify(+confirm)` | none (enumeration-safe, token-gated confirm) |
 

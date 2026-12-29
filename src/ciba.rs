@@ -1096,6 +1096,12 @@ pub async fn ciba_approve(
                     // addresses refused).
                     let client = sentin8::middleware::outbound_fetch::guarded_client()
                         .unwrap_or_else(|_| reqwest::Client::new());
+                    if let Err(e) =
+                        sentin8::middleware::outbound_fetch::validate_target(&url)
+                    {
+                        tracing::warn!(url = %url, error = %e, "ciba: notification endpoint refused by the egress guard");
+                        return;
+                    }
                     match client
                         .post(&url)
                         .bearer_auth(&notification_token)

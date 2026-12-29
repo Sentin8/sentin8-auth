@@ -2176,6 +2176,7 @@ async fn find_or_create_wallet_user(
 /// body itself is the transport).
 async fn fetch_status_list_doc(_valkey_url: &str, uri: &str) -> Result<serde_json::Value, String> {
     // the status list URI is issuer-supplied; ride the egress guard.
+    sentin8::middleware::outbound_fetch::validate_target(uri).map_err(|e| e.to_string())?;
     let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let resp = http
         .get(uri)
@@ -2224,6 +2225,7 @@ async fn check_identifier_list(
         .decode(identifier_b64)
         .map_err(|e| format!("identifier decode: {e}"))?;
     // the identifier list URI is issuer-supplied; ride the egress guard.
+    sentin8::middleware::outbound_fetch::validate_target(uri).map_err(|e| e.to_string())?;
     let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let body = http
         .get(uri)

@@ -216,6 +216,9 @@ paths(
         crate::provision::provision_group_role,
         crate::provision::provision_group_member,
         crate::provision::provision_user_role,
+        crate::provision::provision_org_memberships,
+        crate::provision::provision_membership_remove,
+        crate::provision::provision_teardown,
  // ── Audit ──────────────────────────────────────────────────────
         crate::admin::list_audit_events,
  // ── Actor Tokens ───────────────────────────────────────────────

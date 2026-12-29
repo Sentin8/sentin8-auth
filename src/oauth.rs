@@ -583,6 +583,10 @@ async fn fetch_external_jwks(state: &AppState, jwks_uri: &str) -> Option<Vec<ser
             }
         }
     }
+    // the discovered jwks_uri is issuer-supplied; validate the target
+    // eagerly (a literal interior address is refused before the connector,
+    // hardening §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(jwks_uri).ok()?;
     let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| format!("egress client: {e}"))
         .ok()?;
@@ -613,7 +617,10 @@ pub async fn fetch_request_object(request_uri: &str) -> Result<String, String> {
     }
     // the request_uri is client-supplied; fetch it through the
     // egress guard (https only, no redirects, bounded, interior addresses
-    // refused after resolution).
+    // refused after resolution). Validate the target eagerly: a literal
+    // interior address is refused before the connector (hardening §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(request_uri)
+        .map_err(|e| format!("request_uri refused: {e}"))?;
     let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| format!("http client: {e}"))?;
     let resp = http
@@ -7860,7 +7867,11 @@ async fn verify_external_jwt(
     // document lives at `{iss}/.well-known/openid-configuration` (OIDC
     // Discovery ) with the RFC 8414 fallback path.
     // the discovery document is fetched from the issuer the
-    // caller names; ride the egress guard.
+    // caller names; ride the egress guard. Validate the target eagerly so a
+    // literal interior address is refused before the connector (hardening
+    // §3.22.7).
+    sentin8::middleware::outbound_fetch::validate_target(expected_iss)
+        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("issuer refused: {e}")))?;
     let http = sentin8::middleware::outbound_fetch::guarded_client()
         .map_err(|e| (StatusCode::BAD_GATEWAY, format!("http client: {e}")))?;
     let jwks_uri = {

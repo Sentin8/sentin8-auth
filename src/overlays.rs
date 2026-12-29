@@ -237,6 +237,7 @@ async fn fetch_directory_jwks(
         }
     }
     // the directory's jwks_uri is tenant-supplied; ride the egress guard.
+    sentin8::middleware::outbound_fetch::validate_target(jwks_uri).map_err(|e| e.to_string())?;
     let http = sentin8::middleware::outbound_fetch::guarded_client().map_err(|e| e.to_string())?;
     let resp = http
         .get(jwks_uri)

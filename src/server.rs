@@ -623,6 +623,22 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/admin/provision/user_role",
             post(crate::provision::provision_user_role),
         )
+        // Org membership read + removal and the access-model teardown
+        // (hardening §3.22.8): sys resolves org membership and removes an
+        // org/env access model through these owner endpoints rather than
+        // reading/writing auth tables across the schema boundary.
+        .route(
+            "/v1/admin/provision/org_memberships",
+            get(crate::provision::provision_org_memberships),
+        )
+        .route(
+            "/v1/admin/provision/membership_remove",
+            post(crate::provision::provision_membership_remove),
+        )
+        .route(
+            "/v1/admin/provision/teardown",
+            post(crate::provision::provision_teardown),
+        )
         .route(
             "/v1/admin/invitations",
             get(admin::list_invitations).post(admin::create_invitation),

@@ -694,47 +694,53 @@ pub async fn register(
         } else {
             // the sector_identifier_uri is client-supplied; ride the
             // egress guard (https only, no redirects, bounded, interior
-            // addresses refused after resolution).
-            match tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                sentin8::middleware::outbound_fetch::guarded_client()
-                    .ok()?
-                    .get(sector)
-                    .send()
-                    .await
-                    .ok()?
-                    .error_for_status()
-                    .ok()?
-                    .text()
-                    .await
-                    .ok()
-            })
-            .await
-            .ok()
-            .flatten()
-            {
-                Some(doc) => {
-                    let listed: serde_json::Value =
-                        serde_json::from_str(&doc).ok().unwrap_or_default();
-                    let members: Vec<String> = listed
-                        .get("redirect_uris")
-                        .and_then(|v| v.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.as_str().map(str::to_string))
-                                .collect()
-                        })
-                        .or_else(|| serde_json::from_str::<Vec<String>>(&doc).ok())
-                        .unwrap_or_default();
-                    if req.redirect_uris.iter().any(|u| !members.contains(u)) {
-                        Some(
-                            "not all redirect_uris are registered in the sector document"
-                                .to_string(),
-                        )
-                    } else {
-                        None
+            // addresses refused after resolution). Validate the target
+            // eagerly: a literal interior address is refused before the
+            // connector (hardening §3.22.7).
+            if sentin8::middleware::outbound_fetch::validate_target(sector).is_err() {
+                Some("sector_identifier_uri target refused".to_string())
+            } else {
+                match tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    sentin8::middleware::outbound_fetch::guarded_client()
+                        .ok()?
+                        .get(sector)
+                        .send()
+                        .await
+                        .ok()?
+                        .error_for_status()
+                        .ok()?
+                        .text()
+                        .await
+                        .ok()
+                })
+                .await
+                .ok()
+                .flatten()
+                {
+                    Some(doc) => {
+                        let listed: serde_json::Value =
+                            serde_json::from_str(&doc).ok().unwrap_or_default();
+                        let members: Vec<String> = listed
+                            .get("redirect_uris")
+                            .and_then(|v| v.as_array())
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|x| x.as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .or_else(|| serde_json::from_str::<Vec<String>>(&doc).ok())
+                            .unwrap_or_default();
+                        if req.redirect_uris.iter().any(|u| !members.contains(u)) {
+                            Some(
+                                "not all redirect_uris are registered in the sector document"
+                                    .to_string(),
+                            )
+                        } else {
+                            None
+                        }
                     }
+                    None => Some("sector_identifier_uri is not reachable".to_string()),
                 }
-                None => Some("sector_identifier_uri is not reachable".to_string()),
             }
         };
         if let Some(reason) = bad {

@@ -24,7 +24,7 @@
 //! Shield; tenant context rides the token's `env_id` (RLS).
 
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
@@ -631,6 +631,344 @@ pub async fn provision_user_role(
     .execute(&mut *conn)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = conn.commit().await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Verify the caller for a provisioning READ: the read scope mirror
+/// (`sentin8:auth:admin:read`, which the provisioning workload's
+/// `sentin8:auth:admin:write` also satisfies). Returns the resolved env.
+async fn authorize_provisioning_read(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<uuid::Uuid, (StatusCode, String)> {
+    let ctx = crate::sentin8or_auth::require_sentin8or_access_mode(
+        state,
+        headers,
+        headers
+            .get("x-sentin8-target-env-id")
+            .and_then(|v| v.to_str().ok()),
+        crate::sentin8or_auth::AccessMode::Read,
+    )
+    .await?;
+    Ok(ctx.env_id)
+}
+
+/// One org member resolved by the owner (hardening §3.22.8).
+#[derive(Debug, serde::Serialize, ToSchema)]
+/// Response payload for an org member.
+pub struct OrgMemberEntry {
+    /// The user identifier.
+    pub user_id: Uuid,
+    /// The user's email.
+    pub email: Option<String>,
+    /// The user's first name.
+    pub first_name: Option<String>,
+    /// The user's last name.
+    pub last_name: Option<String>,
+}
+
+/// Query for the org membership list.
+#[derive(Debug, Deserialize)]
+/// Query for the org membership list.
+pub struct OrgMembershipsQuery {
+    /// The org identifier.
+    pub org_id: Uuid,
+}
+
+/// `GET /v1/admin/provision/org_memberships` - the org's members.
+///
+/// Sys previously joined `auth.users` / `auth.user_roles` / `auth.groups`
+/// directly and 500'd (`relation "users" does not exist`): those tables
+/// live in the `auth` schema and the sys role's `search_path` does not
+/// carry it, nor does it hold `auth` privileges. The owner exposes the
+/// read here (hardening §3.22.8): a user is an org member when it has a
+/// direct role or group membership in one of the org's envs, or a per-org
+/// group at SYSTEM_ENV_ID (names embed the org UUID).
+#[utoipa::path(
+    get,
+    operation_id = "provision.org_memberships",
+    path = "/v1/admin/provision/org_memberships",
+    params(("org_id" = Uuid, Query, description = "Organization id")),
+    responses(
+        (status = 200, description = "Org members", body = [OrgMemberEntry]),
+        (status = 403, description = "Missing provisioning scope"),
+    ),
+    security(("sentin8:auth:admin:read" = [])),
+    tag = "auth",
+)]
+/// Handle org memberships read.
+pub async fn provision_org_memberships(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<OrgMembershipsQuery>,
+) -> Result<Json<Vec<OrgMemberEntry>>, (StatusCode, String)> {
+    let _env = authorize_provisioning_read(&state, &headers).await?;
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // The membership resolution is platform-level (a user's roles span the
+    // org's envs and the SYSTEM env's per-org groups), so the RLS context
+    // is SYSTEM_ENV_ID on this connection (read policies admit it).
+    crate::admin::set_tenant_context(&mut conn, sentin8::config::SYSTEM_ENV_ID).await;
+    use sqlx::Row as _;
+    let rows = sqlx::query(
+        r#"SELECT DISTINCT u.id AS user_id, u.email, u.first_name, u.last_name
+           FROM auth.users u
+           WHERE EXISTS (
+               SELECT 1 FROM auth.user_roles ur
+               JOIN auth.roles r ON r.id = ur.role_id
+               WHERE ur.user_id = u.id
+                 AND r.env_id IN (SELECT id FROM sys.environments WHERE org_id = $1)
+               UNION
+               SELECT 1 FROM auth.group_members gm
+               JOIN auth.groups g ON g.id = gm.group_id
+               WHERE gm.user_id = u.id
+                 AND g.env_id IN (SELECT id FROM sys.environments WHERE org_id = $1)
+               UNION
+               SELECT 1 FROM auth.group_members gm
+               JOIN auth.groups g ON g.id = gm.group_id
+               WHERE gm.user_id = u.id
+                 AND g.env_id = $2
+                 AND g.name LIKE 'sentin8:org:' || $1::text || ':%'
+           )
+           ORDER BY u.email"#,
+    )
+    .bind(q.org_id)
+    .bind(sentin8::config::SYSTEM_ENV_ID)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = conn.commit().await;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| OrgMemberEntry {
+                user_id: r.get("user_id"),
+                email: r.get("email"),
+                first_name: r.get("first_name"),
+                last_name: r.get("last_name"),
+            })
+            .collect(),
+    ))
+}
+
+/// Request body for the membership removal.
+#[derive(Debug, Deserialize, ToSchema)]
+/// Request body for the membership removal.
+pub struct ProvisionMembershipRemoveRequest {
+    /// The org identifier.
+    pub org_id: Uuid,
+    /// The user identifier.
+    pub user_id: Uuid,
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "provision.membership_remove",
+    path = "/v1/admin/provision/membership_remove",
+    request_body = ProvisionMembershipRemoveRequest,
+    responses(
+        (status = 204, description = "Membership removed"),
+        (status = 403, description = "Missing provisioning scope"),
+    ),
+    security(("sentin8:auth:admin:write" = [])),
+    tag = "auth",
+)]
+/// Handle membership removal.
+pub async fn provision_membership_remove(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProvisionMembershipRemoveRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let _env = authorize_provisioning(&state, &headers).await?;
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    crate::admin::set_tenant_context(&mut conn, sentin8::config::SYSTEM_ENV_ID).await;
+    // Env-scoped role assignments and group memberships across the org's
+    // envs. The `roles` / `groups` write policies are env-scoped, so each
+    // env is deleted under its OWN context below.
+    let env_ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM sys.environments WHERE org_id = $1")
+            .bind(req.org_id)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    for env_id in &env_ids {
+        crate::admin::set_tenant_context(&mut conn, *env_id).await;
+        sqlx::query(
+            r#"DELETE FROM auth.user_roles
+               WHERE user_id = $1
+                 AND role_id IN (SELECT id FROM auth.roles WHERE env_id = $2)"#,
+        )
+        .bind(req.user_id)
+        .bind(env_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        sqlx::query(
+            r#"DELETE FROM auth.group_members
+               WHERE user_id = $1
+                 AND group_id IN (SELECT id FROM auth.groups WHERE env_id = $2)"#,
+        )
+        .bind(req.user_id)
+        .bind(env_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    // The org's groups at SYSTEM_ENV_ID (names embed the org UUID).
+    crate::admin::set_tenant_context(&mut conn, sentin8::config::SYSTEM_ENV_ID).await;
+    let org_pattern = format!("sentin8:org:{}:%", req.org_id);
+    sqlx::query(
+        r#"DELETE FROM auth.group_members
+           WHERE user_id = $1
+             AND group_id IN (
+               SELECT id FROM auth.groups
+               WHERE env_id = $2 AND name LIKE $3
+             )"#,
+    )
+    .bind(req.user_id)
+    .bind(sentin8::config::SYSTEM_ENV_ID)
+    .bind(&org_pattern)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = conn.commit().await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Remove the access model of one env under the caller's context.
+async fn teardown_env(
+    conn: &mut sqlx::PgConnection,
+    env_id: Uuid,
+) -> Result<(), (StatusCode, String)> {
+    crate::admin::set_tenant_context(conn, env_id).await;
+    for stmt in [
+        "DELETE FROM auth.role_nesting WHERE parent_role_id IN (SELECT id FROM auth.roles WHERE env_id = $1) OR child_role_id IN (SELECT id FROM auth.roles WHERE env_id = $1)",
+        "DELETE FROM auth.user_roles WHERE role_id IN (SELECT id FROM auth.roles WHERE env_id = $1)",
+        "DELETE FROM auth.roles WHERE env_id = $1",
+        "DELETE FROM auth.group_roles WHERE group_id IN (SELECT id FROM auth.groups WHERE env_id = $1)",
+        "DELETE FROM auth.group_members WHERE group_id IN (SELECT id FROM auth.groups WHERE env_id = $1)",
+        "DELETE FROM auth.groups WHERE env_id = $1",
+    ] {
+        sqlx::query(stmt)
+            .bind(env_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Request body for the access-model teardown.
+#[derive(Debug, Deserialize, ToSchema)]
+/// Request body for the teardown.
+pub struct ProvisionTeardownRequest {
+    /// `env` or `org`.
+    pub scope: String,
+    /// The env identifier (`scope = "env"`).
+    #[serde(default)]
+    pub env_id: Option<Uuid>,
+    /// The org identifier (`scope = "org"`).
+    #[serde(default)]
+    pub org_id: Option<Uuid>,
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "provision.teardown",
+    path = "/v1/admin/provision/teardown",
+    request_body = ProvisionTeardownRequest,
+    responses(
+        (status = 204, description = "Access model removed"),
+        (status = 403, description = "Missing provisioning scope"),
+    ),
+    security(("sentin8:auth:admin:write" = [])),
+    tag = "auth",
+)]
+/// Handle access-model teardown.
+pub async fn provision_teardown(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<ProvisionTeardownRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let _env = authorize_provisioning(&state, &headers).await?;
+    let mut conn = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    match req.scope.as_str() {
+        "env" => {
+            let env_id = req.env_id.ok_or((
+                StatusCode::BAD_REQUEST,
+                "env_id is required for scope=env".to_string(),
+            ))?;
+            teardown_env(&mut conn, env_id).await?;
+        }
+        "org" => {
+            let org_id = req.org_id.ok_or((
+                StatusCode::BAD_REQUEST,
+                "org_id is required for scope=org".to_string(),
+            ))?;
+            crate::admin::set_tenant_context(&mut conn, sentin8::config::SYSTEM_ENV_ID).await;
+            let env_ids: Vec<Uuid> =
+                sqlx::query_scalar("SELECT id FROM sys.environments WHERE org_id = $1")
+                    .bind(org_id)
+                    .fetch_all(&mut *conn)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            for env_id in &env_ids {
+                teardown_env(&mut conn, *env_id).await?;
+            }
+            // The org's groups at SYSTEM_ENV_ID: the org-realm groups
+            // (`sentin8:org:{org_id}:%`) and the env-realm org groups
+            // (`sentin8:env:{env_id}:%` for every env of the org).
+            crate::admin::set_tenant_context(&mut conn, sentin8::config::SYSTEM_ENV_ID).await;
+            let org_pattern = format!("sentin8:org:{org_id}:%");
+            let mut patterns = vec![org_pattern];
+            for env_id in &env_ids {
+                patterns.push(format!("sentin8:env:{env_id}:%"));
+            }
+            for pattern in patterns {
+                sqlx::query(
+                    "DELETE FROM auth.group_roles WHERE group_id IN (SELECT id FROM auth.groups WHERE env_id = $1 AND name LIKE $2)",
+                )
+                .bind(sentin8::config::SYSTEM_ENV_ID)
+                .bind(&pattern)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                sqlx::query(
+                    "DELETE FROM auth.group_members WHERE group_id IN (SELECT id FROM auth.groups WHERE env_id = $1 AND name LIKE $2)",
+                )
+                .bind(sentin8::config::SYSTEM_ENV_ID)
+                .bind(&pattern)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+                sqlx::query(
+                    "DELETE FROM auth.groups WHERE env_id = $1 AND name LIKE $2",
+                )
+                .bind(sentin8::config::SYSTEM_ENV_ID)
+                .bind(&pattern)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            }
+        }
+        other => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("unknown teardown scope '{other}' (expected env or org)"),
+            ));
+        }
+    }
     let _ = conn.commit().await;
     Ok(StatusCode::NO_CONTENT)
 }
