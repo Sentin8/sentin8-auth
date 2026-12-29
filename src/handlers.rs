@@ -1494,13 +1494,11 @@ pub async fn health() -> Json<serde_json::Value> {
 
 /// Query params for `GET /v1/auth/consent/accounts` - fetch the customer's
 /// accounts at this Data Provider so the consent screen can show
-/// them for selection.
+/// them for selection. The session authenticates from the `__session` cookie
+/// or a Bearer session token (hardening §3.23.10) - never a query param.
 #[derive(Debug, serde::Deserialize, utoipa::IntoParams, utoipa::ToSchema)]
 /// The consentaccountsquery type.
 pub struct ConsentAccountsQuery {
-    /// The session token (from the sign-in flow) to authenticate the request.
-    /// The session token.
-    pub session_token: String,
     /// The user_id (from the sign-in response).
     /// user identifier.
     pub user_id: Uuid,
@@ -1534,10 +1532,15 @@ pub struct ConsentAccountsQuery {
 )]
 pub async fn consent_accounts(
     State(state): State<AppState>,
+    headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<ConsentAccountsQuery>,
 ) -> Result<Json<crate::dtos::ConsentAccountsResponse>, (StatusCode, String)> {
+    // The session authenticates from the `__session` cookie or a Bearer
+    // session token (hardening §3.23.10) - never a query parameter.
+    let session_token = extract_session_token(&headers)
+        .ok_or_else(|| (StatusCode::UNAUTHORIZED, "no session".into()))?;
     // Verify the session is valid.
-    let session = Session::find_by_token(&state.pool, &q.session_token)
+    let session = Session::find_by_token(&state.pool, &session_token)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let session = match session {

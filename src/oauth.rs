@@ -5459,14 +5459,25 @@ pub async fn authorize_continue(
         redirect_uri = %req.redirect_uri,
         "auth: authorize/continue state"
     );
-    // Verify the session is valid.
-    let session = crate::sessions::Session::find_by_token(&state.pool, &req.session_token)
+    // Verify the session is valid. The session rides the `__session` cookie
+    // or a Bearer session token (hardening §3.23.10) - the body
+    // `session_token` is accepted only as a fallback for a caller that sends
+    // neither (the conformance rig sends `Authorization: Bearer`).
+    let session_token = crate::handlers::extract_session_token(&headers)
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| req.session_token.clone());
+    let session = crate::sessions::Session::find_by_token(&state.pool, &session_token)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let session = match session {
         Some(s) if s.is_valid() && s.user_id == req.user_id => s,
         _ => return Err((StatusCode::UNAUTHORIZED, "invalid session".into())),
+    };
+    // The resolved token id is what the code record binds (sid / back-channel).
+    let req = AuthorizeContinueRequest {
+        session_token: session.token_id.clone(),
+        ..req
     };
 
     // re-validate the redirect_uri against the client's

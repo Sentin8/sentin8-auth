@@ -875,6 +875,14 @@ any subsequent tenant-plane statement.
 
 ## 8. Invariants, Insecure-Defaults Rejected, Unsafe Rationale
 
+**Consent credential never in a URL (hardening §3.23.10).** The consent page
+and the consent-accounts/consent-proxy/authorize-continue endpoints
+authenticate from the `__session` cookie or a Bearer session token
+(`extract_session_token`), never a `session_token` query parameter; the
+consent approve/deny mutations require `X-Sentin8-CSRF`; the consent
+subject is bound to the authenticated session user, never a body value.
+The consent page URL carries no session credential.
+
 1. **Single identity plane** - no other service mints tokens/JWKS; the
    provisioning API is the only cross-service write path to `auth.*`.
 2. **M2M is certificate-bound by default** (RFC 8705) - a stolen token

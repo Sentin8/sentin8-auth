@@ -39,8 +39,6 @@ pub struct ConsentProxyQuery {
     pub state: Option<String>,
     /// user identifier.
     pub user_id: Option<String>,
-    /// The session token.
-    pub session_token: Option<String>,
 }
 
 /// Resolve a consent flow from `sentin8_consent_flows` by matching
@@ -127,26 +125,36 @@ async fn resolve_vertical_service_url(pool: &sqlx::PgPool, service_type: &str) -
 /// subject `user_id` must match the session user (design ).
 async fn require_consent_session(
     state: &AppState,
+    headers: &axum::http::HeaderMap,
     q: &ConsentProxyQuery,
     require_user_match: bool,
 ) -> Result<crate::sessions::Session, (StatusCode, String)> {
-    let token = q
-        .session_token
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            (
-                StatusCode::UNAUTHORIZED,
-                "session_token is required".to_string(),
-            )
-        })?;
+    // The session authenticates from the `__session` cookie or a Bearer
+    // session token (hardening §3.23.10) - never a query parameter.
+    let (token, from_cookie) = match crate::handlers::extract_session_token(headers) {
+        Some(t) => {
+            let is_bearer = headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|s| s.starts_with("Bearer "));
+            (t, !is_bearer)
+        }
+        None => {
+            return Err((StatusCode::UNAUTHORIZED, "no session".to_string()));
+        }
+    };
     // The requesting user must match the consent subject when provided.
-    let session = crate::sessions::Session::find_by_token(&state.pool, token)
+    let session = crate::sessions::Session::find_by_token(&state.pool, &token)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .filter(|s| s.is_valid())
         .ok_or_else(|| (StatusCode::UNAUTHORIZED, "invalid session".to_string()))?;
     if require_user_match {
+        // Cookie-authenticated mutations require the CSRF header (a
+        // cross-site form cannot set it); Bearer callers are exempt.
+        if from_cookie {
+            crate::handlers::check_csrf(headers, &token)?;
+        }
         let user_id = q
             .user_id
             .as_deref()
@@ -188,10 +196,11 @@ async fn require_consent_session(
 )]
 pub async fn proxy_consent_ui(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Query(q): Query<ConsentProxyQuery>,
 ) -> Result<Json<sentin8::sdui::AdminUiResponse>, (StatusCode, String)> {
     // validate the session before proxying (read: lenient).
-    let _session = require_consent_session(&state, &q, false).await?;
+    let _session = require_consent_session(&state, &headers, &q, false).await?;
 
     let scopes = q.scopes.as_deref().unwrap_or("");
     let flow = resolve_consent_flow(&state.pool, scopes).await.ok_or((
@@ -261,9 +270,6 @@ pub struct ConsentApproveProxyRequest {
     pub user_id: Option<String>,
     /// The selected account ids.
     pub selected_account_ids: Option<Vec<String>>,
-    /// the session authorizing this approval.
-    /// The session token.
-    pub session_token: Option<String>,
 }
 
 /// Handle proxy consent approve.
@@ -281,6 +287,7 @@ pub struct ConsentApproveProxyRequest {
 )]
 pub async fn proxy_consent_approve(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<ConsentApproveProxyRequest>,
 ) -> Result<Json<sentin8::sdui::AdminUiResponse>, (StatusCode, String)> {
     // validate the session before proxying.
@@ -292,9 +299,11 @@ pub async fn proxy_consent_approve(
         redirect_uri: req.redirect_uri.clone(),
         state: req.state.clone(),
         user_id: req.user_id.clone(),
-        session_token: req.session_token.clone(),
     };
-    let _session = require_consent_session(&state, &q, true).await?;
+    let session = require_consent_session(&state, &headers, &q, true).await?;
+    // Bind the subject to the authenticated session (never trust a body value).
+    let mut req = req;
+    req.user_id = Some(session.user_id.to_string());
 
     let scopes = req.scopes.as_deref().unwrap_or("");
     let flow = resolve_consent_flow(&state.pool, scopes)
@@ -340,9 +349,6 @@ pub struct ConsentDenyProxyRequest {
     pub redirect_uri: Option<String>,
     /// The state.
     pub state: Option<String>,
-    /// the session authorizing this denial.
-    /// The session token.
-    pub session_token: Option<String>,
 }
 
 /// Handle proxy consent deny.
@@ -360,6 +366,7 @@ pub struct ConsentDenyProxyRequest {
 )]
 pub async fn proxy_consent_deny(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<ConsentDenyProxyRequest>,
 ) -> Result<Json<sentin8::sdui::AdminUiResponse>, (StatusCode, String)> {
     // validate the session before proxying.
@@ -371,9 +378,8 @@ pub async fn proxy_consent_deny(
         redirect_uri: req.redirect_uri.clone(),
         state: req.state.clone(),
         user_id: None,
-        session_token: req.session_token.clone(),
     };
-    let _session = require_consent_session(&state, &q, true).await?;
+    let _session = require_consent_session(&state, &headers, &q, true).await?;
 
     let scopes = req.scopes.as_deref().unwrap_or("");
     let flow = resolve_consent_flow(&state.pool, scopes)
