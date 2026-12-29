@@ -22,11 +22,17 @@
 /// Roles that carry the operator chain. Only these may hold an
 /// operator-only scope; every other role (tenant org/env/service/custom)
 /// may not.
-pub const OPERATOR_ROLES: &[&str] = &["sentin8:sys:admin", "sentin8:org:sys:admin"];
+pub const OPERATOR_ROLES: &[&str] = &[
+    "sentin8:sys:admin",
+    "sentin8:org:sys:admin",
+    "sentin8:sys:policy:admin",
+];
 
 /// Roles with fleet authority that are never nested under a tenant role.
 pub const OPERATOR_ONLY_ROLES: &[&str] = &[
     "sentin8:sys:admin",
+    "sentin8:org:sys:admin",
+    "sentin8:sys:policy:admin",
     "sentin8:captain:admin",
     "sentin8:proxy:admin",
     "sentin8:web:admin",

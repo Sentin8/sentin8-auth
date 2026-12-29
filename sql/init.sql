@@ -2353,6 +2353,18 @@ VALUES (
 )
 ON CONFLICT (env_id, name) DO UPDATE SET permissions = EXCLUDED.permissions;
 
+-- Operator-only sys policy-admin role (hardening §3.23.1). The sys
+-- policy-admin surface is part of the platform operator's authority; it
+-- is nested under the operator chain only, never under a tenant role.
+INSERT INTO auth.roles (id, env_id, name, permissions)
+VALUES (
+    gen_random_uuid(),
+    '00000000-0000-0000-0000-000000000002',
+    'sentin8:sys:policy:admin',
+    ARRAY['sentin8:sys:policy:read', 'sentin8:sys:policy:write']
+)
+ON CONFLICT (env_id, name) DO UPDATE SET permissions = EXCLUDED.permissions;
+
 -- Nest all service-admin roles under sentin8:sys:admin
 -- NOTE: 'sentin8:sys:admin' is excluded from the child list to avoid a self-reference
 -- (parent_role_id = child_role_id), which violates the check constraint.
@@ -2362,7 +2374,7 @@ WHERE p.name = 'sentin8:sys:admin'
   AND c.name IN ('sentin8:dash:admin', 'sentin8:auth:admin', 'sentin8:app:admin',
                   'sentin8:db:admin', 'sentin8:storage:admin', 'sentin8:bus:admin',
                   'sentin8:stat:admin', 'sentin8:flow:admin', 'sentin8:func:admin', 'sentin8:cron:admin',
-                  'sentin8:captain:admin')
+                  'sentin8:captain:admin', 'sentin8:sys:policy:admin')
 ON CONFLICT DO NOTHING;
 
 -- NOTE: sys:admin nesting is dynamic - vertical service-admin roles
