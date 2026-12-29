@@ -141,21 +141,19 @@ async fn resolve_certificate_context(
     }
 
     // The SAME scope/mode gate the Bearer path runs - against the map's
-    // granted scopes. `auth-sys` carries `sentin8:sys:memberships:admin`
-    // (an is_platform_admin class grant); the Shield policy check below
-    // still decides the precise action.
+    // granted scopes. Only the platform-admin marker (`sentin8:sys:admin`)
+    // is a platform-admin equivalence (hardening §3.23.6); `auth-sys`
+    // carries `sentin8:sys:memberships:admin` for the provisioning surface,
+    // and the Shield policy check below still decides the precise action.
     let scopes: Vec<&str> = rec.scopes.iter().map(|s| s.as_str()).collect();
-    let is_platform_admin = scopes.iter().any(|s| {
-        *s == "sentin8:dash:admin"
-            || *s == "sentin8:sys:admin"
-            || *s == "sentin8:sys:org:admin"
-            || *s == "sentin8:sys:env:admin"
-            || *s == "sentin8:sys:memberships:admin"
-    });
+    let is_platform_admin = scopes.contains(&"sentin8:sys:admin");
     let can_read = is_platform_admin
         || scopes.contains(&"sentin8:auth:admin:read")
-        || scopes.contains(&"sentin8:auth:admin:write");
-    let can_write = is_platform_admin || scopes.contains(&"sentin8:auth:admin:write");
+        || scopes.contains(&"sentin8:auth:admin:write")
+        || scopes.contains(&"sentin8:sys:memberships:admin");
+    let can_write = is_platform_admin
+        || scopes.contains(&"sentin8:auth:admin:write")
+        || scopes.contains(&"sentin8:sys:memberships:admin");
     let has_admin_scope = match mode {
         AccessMode::Read => can_read,
         AccessMode::Write => can_write,
@@ -367,22 +365,20 @@ pub async fn require_sentin8or_access_mode(
     // Customer tokens from sign-in are rejected - those have a
     // different `sub` semantics (subject user) and no `sentin8or` intent.
     //
-    // Authorization is scope-based: the caller must have an admin scope.
-    // `sentin8:dash:admin` is the platform-wide admin scope (platform admins via
-    // sys-admin nesting). For delegated tokens issued via the Delegation
-    // Gateway, BFF requests only the service-specific admin scopes
-    // (e.g. `sentin8:auth:admin:read`), so we also accept those. Customer
-    // tokens never carry any admin scope, so they're rejected.
+    // Authorization is scope-based: the caller must have an auth admin
+    // scope, or the platform-admin marker (`sentin8:sys:admin`) - the only
+    // scope that is a platform-admin equivalence (hardening §3.23.6).
+    // `sentin8:sys:org:admin` / `sentin8:sys:env:admin` are object-scoped
+    // grants decided by the membership check below, never a bypass here.
+    // For delegated tokens issued via the Delegation Gateway, BFF requests
+    // only the service-specific admin scopes (e.g. `sentin8:auth:admin:read`),
+    // so we also accept those. Customer tokens never carry any admin scope,
+    // so they're rejected.
     //
     // the read/write split: `sentin8:auth:admin:read` alone does
     // NOT authorize mutating endpoints.
     let scopes: Vec<&str> = claims.scope.split_whitespace().collect();
-    let is_platform_admin = scopes.iter().any(|s| {
-        *s == "sentin8:dash:admin"
-            || *s == "sentin8:sys:admin"
-            || *s == "sentin8:sys:org:admin"
-            || *s == "sentin8:sys:env:admin"
-    });
+    let is_platform_admin = scopes.contains(&"sentin8:sys:admin");
     let can_read = is_platform_admin
         || scopes.contains(&"sentin8:auth:admin:read")
         || scopes.contains(&"sentin8:auth:admin:write");
@@ -491,7 +487,9 @@ pub async fn require_sentin8or_access_mode(
         .split_whitespace()
         .any(|s| s == "sentin8:sys:admin");
     let is_delegated = claims.token_tp == "delegated";
-    // M2M service tokens (`token_tp: "m2m"`) are machine identities: their
+    // M2M service tokens (`token_tp: "m2m"
+    // (kept: the platform-admin marker is the only bypass; object-scoped
+    // grants never skip the membership check - hardening §3.23.6)`) are machine identities: their
     // authorization is the SCOPE gate above (e.g. `sentin8:auth:admin:write`
     // for the provisioning surface) - never the user-membership probe, which
     // would only test a client_id against org groups and always fail. The

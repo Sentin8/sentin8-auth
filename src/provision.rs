@@ -86,6 +86,10 @@ pub async fn provision_role(
     Json(req): Json<ProvisionRoleRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let _env = authorize_provisioning(&state, &headers).await?;
+    // Operator-only scope boundary (hardening §3.23.2): the provisioning
+    // surface must not mint the platform-admin marker or an operator-only
+    // service scope onto a tenant role.
+    crate::role_boundary::validate_role_permissions(&req.name, &req.permissions, false)?;
     let mut conn = state
         .pool
         .begin()
@@ -376,6 +380,26 @@ pub async fn provision_role_nesting(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     crate::admin::set_tenant_context(&mut conn, req.env_id).await;
+    // Operator-only scope boundary (hardening §3.23.1): an operator-only
+    // role (or a role carrying an operator-only scope) may be nested only
+    // under a platform operator role, never under a tenant parent. The
+    // child's stored permissions are read so a custom role that carries the
+    // marker cannot be nested either.
+    let child_perms: Vec<String> = sqlx::query_scalar::<_, Vec<String>>(
+        r#"SELECT permissions FROM roles WHERE name = $1 AND env_id = $2"#,
+    )
+    .bind(&req.child_name)
+    .bind(req.env_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .unwrap_or_default();
+    crate::role_boundary::validate_role_nesting(
+        &req.parent_name,
+        &req.child_name,
+        &child_perms,
+        false,
+    )?;
     sqlx::query(
         r#"INSERT INTO role_nesting (parent_role_id, child_role_id)
            SELECT p.id, c.id
@@ -477,6 +501,9 @@ pub async fn provision_group_role(
     Json(req): Json<ProvisionGroupRoleRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     let _env = authorize_provisioning(&state, &headers).await?;
+    // Operator-only scope boundary (hardening §3.23.2): the provisioning
+    // surface never attaches an operator-only role to a tenant group.
+    crate::role_boundary::validate_role_attach(&req.role_name, false)?;
     let mut conn = state
         .pool
         .begin()
@@ -613,6 +640,9 @@ pub async fn provision_user_role(
     Json(req): Json<ProvisionUserRoleRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     let _env = authorize_provisioning(&state, &headers).await?;
+    // Operator-only scope boundary (hardening §3.23.2): the provisioning
+    // surface never assigns an operator-only role.
+    crate::role_boundary::validate_role_attach(&req.role_name, false)?;
     let mut conn = state
         .pool
         .begin()

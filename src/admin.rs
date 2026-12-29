@@ -996,6 +996,27 @@ fn validate_role_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuse attaching an operator-only role to a user, group or client unless
+/// the caller is a platform admin (hardening §3.23.2).
+async fn ensure_role_attachable(
+    conn: &mut sqlx::PgConnection,
+    role_id: Uuid,
+    caller_is_platform_admin: bool,
+) -> Result<(), (StatusCode, String)> {
+    if caller_is_platform_admin {
+        return Ok(());
+    }
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM roles WHERE id = $1")
+        .bind(role_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if let Some(name) = name.as_deref() {
+        crate::role_boundary::validate_role_attach(name, caller_is_platform_admin)?;
+    }
+    Ok(())
+}
+
 /// `POST /v1/admin/roles` - create a new role.
 #[utoipa::path(
     post,
@@ -1028,6 +1049,15 @@ pub async fn create_role(
     // sentin8or can only create roles in their own org/env.
     let auth =
         require_sentin8or_access_write(&state, &headers, teq.target_env_id.as_deref()).await?;
+    // Operator-only scope boundary (hardening §3.23.2): a role outside the
+    // platform operator chain may never carry the platform-admin marker or
+    // an operator-only service scope - otherwise a tenant admin could mint
+    // the marker and self-assign it.
+    crate::role_boundary::validate_role_permissions(
+        &name,
+        &req.permissions,
+        auth.is_platform_admin(),
+    )?;
     // begin instead of acquire: sentin8_set_tenant_context
     // uses set_config(..., true) which is TRANSACTION-local - outside a
     // transaction it evaporates and RLS denies every write. All queries for
@@ -1133,6 +1163,33 @@ pub async fn update_role(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     set_tenant_context(&mut conn, _auth.env_id).await;
+    // Operator-only scope boundary (hardening §3.23.2): the role being
+    // modified and any new permission set must stay out of the operator
+    // chain unless the caller is a platform admin.
+    if let Some(perms) = req.permissions.as_deref() {
+        let role_name: Option<String> = sqlx::query_scalar("SELECT name FROM roles WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let effective_name = req.name.as_deref().unwrap_or(role_name.as_deref().unwrap_or(""));
+        crate::role_boundary::validate_role_permissions(
+            effective_name,
+            perms,
+            _auth.is_platform_admin(),
+        )?;
+        if let Some(existing) = role_name.as_deref() {
+            if let Some(new_name) = req.name.as_deref() {
+                if new_name != existing {
+                    crate::role_boundary::validate_role_permissions(
+                        new_name,
+                        perms,
+                        _auth.is_platform_admin(),
+                    )?;
+                }
+            }
+        }
+    }
     let row = sqlx::query!(
         r#"UPDATE roles SET
                name = COALESCE($2, name),
@@ -1335,6 +1392,7 @@ pub async fn add_role_member(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     set_tenant_context(&mut conn, _auth.env_id).await;
+    ensure_role_attachable(&mut conn, role_id, _auth.is_platform_admin()).await?;
     sqlx::query!(
         r#"INSERT INTO user_roles (role_id, user_id, env_id) VALUES ($1, $2, $3)
            ON CONFLICT (role_id, user_id) DO NOTHING"#,
@@ -1729,6 +1787,11 @@ pub async fn update_group(
 
     // Replace roles if role_ids is provided.
     if let Some(role_ids) = &req.role_ids {
+        // Operator-only scope boundary: no operator-only role may be
+        // attached by a non-platform-admin (hardening §3.23.2).
+        for rid in role_ids {
+            ensure_role_attachable(&mut conn, *rid, _auth.is_platform_admin()).await?;
+        }
         // Remove all existing roles.
         sqlx::query!("DELETE FROM group_roles WHERE group_id = $1", id)
             .execute(&mut *conn)
@@ -2135,6 +2198,7 @@ pub async fn add_group_role(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     set_tenant_context(&mut conn, _auth.env_id).await;
+    ensure_role_attachable(&mut conn, req.role_id, _auth.is_platform_admin()).await?;
     sqlx::query!(
         r#"INSERT INTO group_roles (group_id, role_id, env_id) VALUES ($1, $2, $3)
            ON CONFLICT (group_id, role_id) DO NOTHING"#,
@@ -2861,6 +2925,7 @@ pub async fn add_client_role(
         Some(c) => c,
         None => return Err((StatusCode::NOT_FOUND, "OAuth client not found".into())),
     };
+    ensure_role_attachable(&mut conn, req.role_id, _auth.is_platform_admin()).await?;
 
     sqlx::query!(
         r#"INSERT INTO client_roles (client_id, role_id, env_id)

@@ -2431,6 +2431,79 @@ DELETE FROM auth.user_roles WHERE role_id IN (
 DELETE FROM auth.roles
 WHERE name = 'sentin8-admin' OR name NOT LIKE 'sentin8:%';
 
+-- ── Operator-only scope boundary cleanup (hardening §3.23.1) ───
+-- The platform-admin marker and the fleet-operator service admin roles are
+-- the platform operator's authority. They are nested only under the operator
+-- chain in the SYSTEM env realm; a tenant role (`sentin8:org:owner`,
+-- `sentin8:org:admin`, `sentin8:env:admin`, any service-admin role, any
+-- custom role) never carries them. Earlier provisioning nested the whole
+-- `sys.vertical_admin_scopes` registry - including the fleet service admins
+-- (sys/captain/proxy/web/cli/delegate) - under the tenant roles; this block
+-- removes those edges and the tenant-realm copies so a re-applied init on an
+-- already-provisioned database converges on the boundary. Greenfield: the
+-- cleanup is the target state's seed, not a migration.
+DELETE FROM auth.role_nesting
+WHERE parent_role_id IN (
+    SELECT id FROM auth.roles
+    WHERE name NOT IN ('sentin8:sys:admin', 'sentin8:org:sys:admin')
+)
+AND child_role_id IN (
+    SELECT id FROM auth.roles
+    WHERE name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+);
+
+-- Drop the tenant-realm copies of the operator roles (any realm other than
+-- the SYSTEM env; the operator chain lives only in the SYSTEM env). Only
+-- edges that touch an operator role in a tenant realm are removed - the
+-- legitimate tenant realm nesting (env:admin -> env:viewer, service admins)
+-- stays.
+DELETE FROM auth.role_nesting
+WHERE parent_role_id IN (
+    SELECT id FROM auth.roles
+    WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+      AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+)
+OR child_role_id IN (
+    SELECT id FROM auth.roles
+    WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+      AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+);
+DELETE FROM auth.client_roles
+WHERE role_id IN (
+    SELECT id FROM auth.roles
+    WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+      AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+);
+DELETE FROM auth.user_roles
+WHERE role_id IN (
+    SELECT id FROM auth.roles
+    WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+      AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+);
+DELETE FROM auth.group_roles
+WHERE role_id IN (
+    SELECT id FROM auth.roles
+    WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+      AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+                   'sentin8:proxy:admin', 'sentin8:web:admin',
+                   'sentin8:cli:admin', 'sentin8:delegate')
+);
+DELETE FROM auth.roles
+WHERE env_id <> '00000000-0000-0000-0000-000000000002'
+  AND name IN ('sentin8:sys:admin', 'sentin8:captain:admin',
+               'sentin8:proxy:admin', 'sentin8:web:admin',
+               'sentin8:cli:admin', 'sentin8:delegate');
+
 -- ── sentin8:sys:users role (auto-assigned at sign-up for platform operators) ──
 -- Every new platform operator who signs up is automatically added to this
 -- role so they get the basic scopes needed for self-service (create org,

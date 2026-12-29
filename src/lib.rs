@@ -89,6 +89,7 @@ pub mod policy_docs;
 pub mod provision;
 /// Resource indicators (RFC 8707).
 pub mod resource_indicators;
+pub mod role_boundary;
 pub mod sdui_aliases;
 /// Relying-party metadata surfaces.
 pub mod rp_metadata;

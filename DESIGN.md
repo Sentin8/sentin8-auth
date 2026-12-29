@@ -939,6 +939,25 @@ any subsequent tenant-plane statement.
 20. **Device codes are single-use and TTL-bounded** (900s): both Valkey
     keys (`device_code`, `user_code`) are deleted at token issuance;
     the authorization response carries `Cache-Control: no-store`.
+21. **Operator-only scope boundary** (`src/role_boundary.rs`, hardening
+    §3.23.1/§3.23.2). The platform-admin marker (`sentin8:sys:admin`) and
+    the fleet-operator service scopes (Captain, Proxy, Web, CLI, delegate,
+    auth users) are carried only by the operator chain (`sentin8:sys:admin`,
+    `sentin8:org:sys:admin`). A role outside that chain (`sentin8:org:owner`,
+    `sentin8:org:admin`, `sentin8:env:admin`, any service-admin or custom
+    role) never carries one: `create_role`, `update_role`, `provision_role`
+    refuse the scope, and the attach paths (`add_role_member`, `add_group_role`,
+    `update_group`, `add_client_role`, `provision_role_nesting`,
+    `provision_group_role`, `provision_user_role`) refuse to attach or nest
+    an operator-only role for a non-platform-admin. `init.sql` removes the
+    tenant-realm copies and the leaked nesting edges on re-apply.
+22. **Only the marker is a platform-admin bypass** (hardening §3.23.6):
+    the admin pre-filter accepts `sentin8:auth:admin:read|write` and the
+    `sentin8:sys:admin` marker; `sentin8:sys:org:admin` and
+    `sentin8:sys:env:admin` (and `sentin8:dash:admin`) are object-scoped
+    grants decided by the membership check, never a platform-admin
+    equivalence. The provisioning workload's `sentin8:sys:memberships:admin`
+    keeps its own auth-provider arm.
 
 ## 9. Testing Strategy
 
