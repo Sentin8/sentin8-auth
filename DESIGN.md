@@ -341,12 +341,15 @@ erDiagram
 
 - **RLS**: FORCE RLS on all tenant tables (env policies; junctions carry
   their own `env_id` for direct RLS; `role_nesting` gated on the parent
-  role's env). **No-RLS exceptions** (platform-internal): `m2m_dcr_credentials`
-  (auth's own workloads only), `m2m_scope_grants` (anonymous DCR endpoint
-  evaluates server-side), `webhook_attempts` (relay-written), and
-  `actor_revocations` (`USING (true)` - revocation is jti-scoped, not
-  env-scoped). Context setting is `async` + `.await`ed and
-  transaction-local on the SAME connection as the query (§5).
+  role's env, `webhook_attempts` gated on its outbox row's env,
+  `actor_revocations` and `signing_keys` gated on the SYSTEM-env context).
+  The only no-RLS exception is `m2m_scope_grants` (the anonymous DCR
+  endpoint evaluates it server-side; rows are enroll-provisioned).
+  Context setting is `async` + `.await`ed and transaction-local on the
+  SAME connection as the query (§5). The context-free relay paths (the
+  post pusher and the webhook relay) enumerate pending envs through an
+  owner-side SECURITY DEFINER helper and then drain each env under its
+  own context.
 - **State machines**:
 
 ```mermaid
@@ -868,6 +871,11 @@ any subsequent tenant-plane statement.
 7. **Actor tokens are time-boxed and audited** - TTL clamp ≤ 3600s,
    `auth.actor_events` + jti revocation table.
 8. **Keys persisted + encrypted**; wrong/rotated master key refuses boot.
+   Every signing path reads `SENTIN8_AUTH_MASTER_KEY` only - there is no
+   `SENTIN8_AUTH_DEV_INSECURE_KEY` or hardcoded-key fallback: the JWKS
+   sealing key, the `/oauth/login` context blob and the identifier-first
+   continuation token all fail closed (503 / no context accepted) when the
+   master key is absent.
 9. No `unsafe` in the service; manual ML-DSA-65 signing wrapped in the
    crypto provider boundary.
 10. **No per-pass identity churn.** Long-lived background pushers bind

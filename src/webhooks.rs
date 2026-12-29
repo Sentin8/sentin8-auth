@@ -118,16 +118,28 @@ pub async fn list_endpoints(
     // `WHERE ($1::uuid IS NULL OR env_id = $1)` listed EVERY tenant's
     // webhook endpoints when env_id was omitted - a cross-tenant leak.
     let auth = crate::sentin8or_auth::require_sentin8or_access(&state, &headers).await?;
-    let rows = sqlx::query!(
-        r#"SELECT id, url, name, status, env_id, event_types, created_at
+    let rows = {
+        // webhook endpoints are FORCE RLS on the env; set the caller's env
+        // context on the same connection (transaction-local).
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        crate::admin::set_tenant_context(&mut tx, auth.env_id).await;
+        let rows = sqlx::query!(
+            r#"SELECT id, url, name, status, env_id, event_types, created_at
            FROM webhook_endpoints
            WHERE env_id = $1
            ORDER BY created_at DESC"#,
-        auth.env_id,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            auth.env_id,
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = tx.commit().await;
+        rows
+    };
 
     let endpoints = rows
         .into_iter()
@@ -172,8 +184,8 @@ pub async fn create_endpoint(
     let raw_secret = random_hex(32);
     // envelope-only sealing; a missing master key is a 503.
     let mk = at_rest_master_key().map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
-    let cipher = encrypt_secret(&mk, &raw_secret)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let cipher =
+        encrypt_secret(&mk, &raw_secret).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let event_types = req.event_types.unwrap_or_else(|| vec!["*".to_string()]);
     // the row is created in the CALLER's env; a
@@ -255,16 +267,26 @@ pub async fn get_endpoint(
     // to the caller's env (otherwise a tenant could read another
     // tenant's webhook by id).
     let auth = crate::sentin8or_auth::require_sentin8or_access(&state, &headers).await?;
-    let r = sqlx::query!(
-        r#"SELECT id, url, name, status, env_id, event_types, created_at
+    let r = {
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        crate::admin::set_tenant_context(&mut tx, auth.env_id).await;
+        let r = sqlx::query!(
+            r#"SELECT id, url, name, status, env_id, event_types, created_at
            FROM webhook_endpoints WHERE id = $1 AND env_id = $2"#,
-        id,
-        auth.env_id,
-    )
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .ok_or_else(|| (StatusCode::NOT_FOUND, "endpoint not found".into()))?;
+            id,
+            auth.env_id,
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = tx.commit().await;
+        r
+    };
+    let r = r.ok_or_else(|| (StatusCode::NOT_FOUND, "endpoint not found".into()))?;
 
     Ok(Json(EndpointResponse {
         id: r.id,
@@ -375,17 +397,27 @@ pub async fn list_outbox(
 ) -> Result<Json<Vec<OutboxEntryResponse>>, (StatusCode, String)> {
     // admin guard + tenant scoping (caller's env only).
     let auth = crate::sentin8or_auth::require_sentin8or_access(&state, &headers).await?;
-    let rows = sqlx::query!(
-        r#"SELECT id, endpoint_id, event_type, payload, retry_count, delivered_at, failed_at, created_at
+    let rows = {
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        crate::admin::set_tenant_context(&mut tx, auth.env_id).await;
+        let rows = sqlx::query!(
+            r#"SELECT id, endpoint_id, event_type, payload, retry_count, delivered_at, failed_at, created_at
            FROM webhook_outbox
            WHERE env_id = $1
            ORDER BY created_at DESC
            LIMIT 50"#,
-        auth.env_id,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            auth.env_id,
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = tx.commit().await;
+        rows
+    };
 
     let entries = rows
         .into_iter()
@@ -440,18 +472,30 @@ pub async fn list_attempts(
     // admin guard + tenant scoping: only attempts for
     // outbox rows in the caller's env are visible.
     let auth = crate::sentin8or_auth::require_sentin8or_access(&state, &headers).await?;
-    let rows = sqlx::query!(
-        r#"SELECT a.id, a.outbox_id, a.status_code, a.error, a.duration_ms, a.attempted_at
+    let rows = {
+        // webhook_attempts is FORCE RLS gated on the attempt's outbox row's
+        // env; the caller's env context makes its attempts visible.
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        crate::admin::set_tenant_context(&mut tx, auth.env_id).await;
+        let rows = sqlx::query!(
+            r#"SELECT a.id, a.outbox_id, a.status_code, a.error, a.duration_ms, a.attempted_at
            FROM webhook_attempts a
            JOIN webhook_outbox o ON o.id = a.outbox_id
            WHERE a.outbox_id = $1 AND o.env_id = $2
            ORDER BY a.attempted_at DESC"#,
-        outbox_id,
-        auth.env_id,
-    )
-    .fetch_all(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            outbox_id,
+            auth.env_id,
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = tx.commit().await;
+        rows
+    };
 
     let attempts = rows
         .into_iter()
@@ -489,17 +533,27 @@ pub async fn replay_failed(
 ) -> Result<axum::http::StatusCode, (axum::http::StatusCode, String)> {
     let auth = crate::sentin8or_auth::require_sentin8or_access(&state, &headers).await?;
     // Tenant-scoped: only rows in the caller's env can be replayed.
-    let result = sqlx::query!(
-        r#"UPDATE webhook_outbox
+    let rows_affected = {
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        crate::admin::set_tenant_context(&mut tx, auth.env_id).await;
+        let result = sqlx::query!(
+            r#"UPDATE webhook_outbox
               SET failed_at = NULL, next_attempt_at = now(), retry_count = 0
             WHERE id = $1 AND env_id = $2"#,
-        outbox_id,
-        auth.env_id,
-    )
-    .execute(&state.pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    if result.rows_affected() == 0 {
+            outbox_id,
+            auth.env_id,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        let _ = tx.commit().await;
+        result.rows_affected()
+    };
+    if rows_affected == 0 {
         return Err((StatusCode::NOT_FOUND, "outbox entry not found".into()));
     }
     tracing::info!(outbox_id = %outbox_id, "auth: webhook delivery replayed");
@@ -564,8 +618,7 @@ pub async fn enqueue_event(
 pub fn spawn_relay(state: AppState) {
     tokio::spawn(async move {
         // webhook targets are tenant-supplied; ride the egress guard.
-        let http = sentin8::middleware::outbound_fetch::guarded_client()
-            .expect("egress client");
+        let http = sentin8::middleware::outbound_fetch::guarded_client().expect("egress client");
         loop {
             if let Err(e) = relay_tick(&state, &http).await {
                 tracing::error!(error = %e, "webhook relay tick failed");
@@ -576,163 +629,280 @@ pub fn spawn_relay(state: AppState) {
 }
 
 async fn relay_tick(state: &AppState, http: &reqwest::Client) -> Result<(), anyhow::Error> {
-    // Claim a batch of pending rows.
-    let rows = sqlx::query!(
-        r#"SELECT id, endpoint_id, event_type, payload, retry_count, max_retries
-           FROM webhook_outbox
-           WHERE delivered_at IS NULL
-             AND failed_at IS NULL
-             AND next_attempt_at <= now()
-           ORDER BY next_attempt_at
-           LIMIT $1"#,
-        RELAY_BATCH,
-    )
-    .fetch_all(&state.pool)
-    .await?;
-
-    for row in rows {
-        // Fetch the endpoint + decrypt the secret.
-        let endpoint = sqlx::query!(
-            r#"SELECT url, secret_cipher, status FROM webhook_endpoints WHERE id = $1"#,
-            row.endpoint_id,
-        )
-        .fetch_optional(&state.pool)
+    // `webhook_outbox` / `webhook_endpoints` are FORCE RLS on the env, and
+    // this task has no tenant context of its own. Enumerate the envs that
+    // have pending deliveries through the owner-side SECURITY DEFINER
+    // helper (UUIDs only), then read and write each env's batch under a
+    // context set on the same connection (hardening §3.22.5).
+    let envs: Vec<Uuid> = sqlx::query_scalar("SELECT env_id FROM auth.auth_webhook_pending_envs()")
+        .fetch_all(&state.pool)
         .await?;
-        let Some(endpoint) = endpoint else {
-            // Endpoint was deleted - mark outbox row failed.
-            let _ = sqlx::query!(
-                r#"UPDATE webhook_outbox SET failed_at = now() WHERE id = $1"#,
-                row.id,
+
+    for env_id in envs {
+        let rows = {
+            let mut tx = state.pool.begin().await?;
+            set_env_context(&mut tx, env_id).await;
+            let rows = sqlx::query_as::<_, OutboxRow>(
+                r#"SELECT id, endpoint_id, event_type, payload, retry_count, max_retries
+                   FROM webhook_outbox
+                   WHERE env_id = $1
+                     AND delivered_at IS NULL
+                     AND failed_at IS NULL
+                     AND next_attempt_at <= now()
+                   ORDER BY next_attempt_at
+                   LIMIT $2"#,
             )
-            .execute(&state.pool)
-            .await;
-            continue;
+            .bind(env_id)
+            .bind(RELAY_BATCH)
+            .fetch_all(&mut *tx)
+            .await?;
+            let _ = tx.commit().await;
+            rows
         };
-        if endpoint.status != "active" {
-            // Skip delivery for disabled endpoints; leave in outbox.
-            continue;
-        }
-        let secret = decrypt_endpoint_secret(&endpoint.secret_cipher).unwrap_or_default();
-        let payload = row.payload;
-        let body = serde_json::to_vec(&serde_json::json!({
-            "event_type": row.event_type,
-            "payload": &payload,
-            "timestamp": chrono::Utc::now().to_rfc3339(),
-        }))?;
-        let signature = sign_payload(&secret, &body);
 
-        let start = std::time::Instant::now();
-        let res = http
-            .post(&endpoint.url)
-            .header("content-type", "application/json")
-            .header("x-sentin8-signature", format!("sha256={signature}"))
-            .header("x-sentin8-event", &row.event_type)
-            .body(body)
-            .send()
-            .await;
-        let duration_ms = start.elapsed().as_millis() as i32;
+        for row in rows {
+            // Fetch the endpoint + decrypt the secret (same env context).
+            let endpoint = {
+                let mut tx = state.pool.begin().await?;
+                set_env_context(&mut tx, env_id).await;
+                let endpoint = sqlx::query!(
+                    r#"SELECT url, secret_cipher, status FROM webhook_endpoints WHERE id = $1"#,
+                    row.endpoint_id,
+                )
+                .fetch_optional(&mut *tx)
+                .await?;
+                let _ = tx.commit().await;
+                endpoint
+            };
+            let Some(endpoint) = endpoint else {
+                // Endpoint was deleted - mark outbox row failed.
+                let _ = with_env_context(&state.pool, env_id, |tx| {
+                    Box::pin(async move {
+                        let _ = sqlx::query!(
+                            r#"UPDATE webhook_outbox SET failed_at = now() WHERE id = $1"#,
+                            row.id,
+                        )
+                        .execute(tx)
+                        .await;
+                        Ok(())
+                    })
+                })
+                .await;
+                continue;
+            };
+            if endpoint.status != "active" {
+                // Skip delivery for disabled endpoints; leave in outbox.
+                continue;
+            }
+            let secret = decrypt_endpoint_secret(&endpoint.secret_cipher).unwrap_or_default();
+            let payload = row.payload.clone();
+            let body = serde_json::to_vec(&serde_json::json!({
+                "event_type": row.event_type,
+                "payload": &payload,
+                "timestamp": chrono::Utc::now().to_rfc3339(),
+            }))?;
+            let signature = sign_payload(&secret, &body);
 
-        match res {
-            Ok(r) if r.status().is_success() => {
-                let status = r.status().as_u16() as i32;
-                let body_text = r.text().await.unwrap_or_default();
-                record_attempt(
-                    &state.pool,
-                    row.id,
-                    Some(status),
-                    None,
-                    Some(body_text),
-                    duration_ms,
-                )
+            let start = std::time::Instant::now();
+            let res = http
+                .post(&endpoint.url)
+                .header("content-type", "application/json")
+                .header("x-sentin8-signature", format!("sha256={signature}"))
+                .header("x-sentin8-event", &row.event_type)
+                .body(body)
+                .send()
                 .await;
-                mark_delivered(&state.pool, row.id).await;
-            }
-            Ok(r) => {
-                let status = r.status().as_u16() as i32;
-                let body_text = r.text().await.unwrap_or_default();
-                record_attempt(
-                    &state.pool,
-                    row.id,
-                    Some(status),
-                    None,
-                    Some(body_text),
-                    duration_ms,
-                )
-                .await;
-                schedule_retry(&state.pool, row.id, row.retry_count, row.max_retries).await;
-            }
-            Err(e) => {
-                record_attempt(
-                    &state.pool,
-                    row.id,
-                    None,
-                    Some(e.to_string()),
-                    None,
-                    duration_ms,
-                )
-                .await;
-                schedule_retry(&state.pool, row.id, row.retry_count, row.max_retries).await;
+            let duration_ms = start.elapsed().as_millis() as i32;
+
+            match res {
+                Ok(r) if r.status().is_success() => {
+                    let status = r.status().as_u16() as i32;
+                    let body_text = r.text().await.unwrap_or_default();
+                    record_attempt(
+                        &state.pool,
+                        env_id,
+                        row.id,
+                        Some(status),
+                        None,
+                        Some(body_text),
+                        duration_ms,
+                    )
+                    .await;
+                    mark_delivered(&state.pool, env_id, row.id).await;
+                }
+                Ok(r) => {
+                    let status = r.status().as_u16() as i32;
+                    let body_text = r.text().await.unwrap_or_default();
+                    record_attempt(
+                        &state.pool,
+                        env_id,
+                        row.id,
+                        Some(status),
+                        None,
+                        Some(body_text),
+                        duration_ms,
+                    )
+                    .await;
+                    schedule_retry(
+                        &state.pool,
+                        env_id,
+                        row.id,
+                        row.retry_count,
+                        row.max_retries,
+                    )
+                    .await;
+                }
+                Err(e) => {
+                    record_attempt(
+                        &state.pool,
+                        env_id,
+                        row.id,
+                        None,
+                        Some(e.to_string()),
+                        None,
+                        duration_ms,
+                    )
+                    .await;
+                    schedule_retry(
+                        &state.pool,
+                        env_id,
+                        row.id,
+                        row.retry_count,
+                        row.max_retries,
+                    )
+                    .await;
+                }
             }
         }
     }
     Ok(())
 }
 
+/// A claimed outbox row (relay batch).
+#[derive(sqlx::FromRow)]
+struct OutboxRow {
+    id: Uuid,
+    endpoint_id: Uuid,
+    event_type: String,
+    payload: serde_json::Value,
+    retry_count: i32,
+    max_retries: i32,
+}
+
+/// Set the tenant context on a transaction (transaction-local on this
+/// connection - the same-connection rule).
+async fn set_env_context(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, env_id: Uuid) {
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(env_id)
+        .execute(&mut **tx)
+        .await;
+}
+
+/// Run a closure inside a transaction that has `env_id` set as the tenant
+/// context (FORCE RLS tables need the context on the same connection).
+async fn with_env_context<F>(pool: &sqlx::PgPool, env_id: Uuid, f: F) -> Result<(), sqlx::Error>
+where
+    F: for<'c> FnOnce(
+        &'c mut sqlx::PgConnection,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), sqlx::Error>> + Send + 'c>,
+    >,
+{
+    let mut tx = pool.begin().await?;
+    set_env_context(&mut tx, env_id).await;
+    f(&mut tx).await?;
+    let _ = tx.commit().await;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn record_attempt(
     pool: &sqlx::PgPool,
+    env_id: Uuid,
     outbox_id: Uuid,
     status_code: Option<i32>,
     error: Option<String>,
     response_body: Option<String>,
     duration_ms: i32,
 ) {
-    let _ = sqlx::query!(
-        r#"INSERT INTO webhook_attempts
+    // `webhook_attempts` is FORCE RLS gated on the outbox row's env.
+    let _ = with_env_context(pool, env_id, |tx| {
+        Box::pin(async move {
+            let _ = sqlx::query!(
+                r#"INSERT INTO webhook_attempts
              (outbox_id, status_code, response_body, error, duration_ms)
            VALUES ($1, $2, $3, $4, $5)"#,
-        outbox_id,
-        status_code,
-        response_body,
-        error,
-        duration_ms,
-    )
-    .execute(pool)
+                outbox_id,
+                status_code,
+                response_body,
+                error,
+                duration_ms,
+            )
+            .execute(tx)
+            .await;
+            Ok(())
+        })
+    })
     .await;
 }
 
-async fn mark_delivered(pool: &sqlx::PgPool, outbox_id: Uuid) {
-    let _ = sqlx::query!(
-        r#"UPDATE webhook_outbox SET delivered_at = now() WHERE id = $1"#,
-        outbox_id,
-    )
-    .execute(pool)
+async fn mark_delivered(pool: &sqlx::PgPool, env_id: Uuid, outbox_id: Uuid) {
+    let _ = with_env_context(pool, env_id, |tx| {
+        Box::pin(async move {
+            let _ = sqlx::query!(
+                r#"UPDATE webhook_outbox SET delivered_at = now() WHERE id = $1"#,
+                outbox_id,
+            )
+            .execute(tx)
+            .await;
+            Ok(())
+        })
+    })
     .await;
 }
 
-async fn schedule_retry(pool: &sqlx::PgPool, outbox_id: Uuid, retry_count: i32, max_retries: i32) {
+async fn schedule_retry(
+    pool: &sqlx::PgPool,
+    env_id: Uuid,
+    outbox_id: Uuid,
+    retry_count: i32,
+    max_retries: i32,
+) {
     if retry_count + 1 >= max_retries {
-        let _ = sqlx::query!(
-            r#"UPDATE webhook_outbox
+        let _ = with_env_context(pool, env_id, |tx| {
+            Box::pin(async move {
+                let _ = sqlx::query!(
+                    r#"UPDATE webhook_outbox
                SET retry_count = $2, failed_at = now()
                WHERE id = $1"#,
-            outbox_id,
-            retry_count + 1,
-        )
-        .execute(pool)
+                    outbox_id,
+                    retry_count + 1,
+                )
+                .execute(tx)
+                .await;
+                Ok(())
+            })
+        })
         .await;
         return;
     }
     let backoff = RETRY_BASE_SECS * 2i64.pow(retry_count as u32);
-    let _ = sqlx::query!(
-        r#"UPDATE webhook_outbox
+    let _ = with_env_context(pool, env_id, |tx| {
+        Box::pin(async move {
+            let _ = sqlx::query!(
+                r#"UPDATE webhook_outbox
            SET retry_count = $2,
                next_attempt_at = now() + ($3 || ' seconds')::interval
            WHERE id = $1"#,
-        outbox_id,
-        retry_count + 1,
-        backoff.to_string(),
-    )
-    .execute(pool)
+                outbox_id,
+                retry_count + 1,
+                backoff.to_string(),
+            )
+            .execute(tx)
+            .await;
+            Ok(())
+        })
+    })
     .await;
 }
 
@@ -765,7 +935,8 @@ fn random_hex(n: usize) -> String {
 /// error, never a fallback.
 fn at_rest_master_key() -> Result<sentin8::crypto::MasterKey, String> {
     crate::jwks::master_key().ok_or_else(|| {
-        "SENTIN8_AUTH_MASTER_KEY is not set - refusing to store or open a webhook secret".to_string()
+        "SENTIN8_AUTH_MASTER_KEY is not set - refusing to store or open a webhook secret"
+            .to_string()
     })
 }
 

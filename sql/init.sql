@@ -637,32 +637,6 @@ CREATE POLICY auth_api_keys_delete_policy ON auth.api_keys
 -- A Role is a named bundle of scopes (permissions). Users are assigned Roles
 -- (directly via auth.user_roles, or transitively via a Group). Roles may be
 -- nested so that a parent Role inherits the scopes of its child Roles.
--- ── M2M DCR credentials store (auth-internal workloads only) ─────────────
--- RETIRED for other services' workloads (auth design §4.3c target state):
--- credential material lives WITH the workload (its credential
--- cache + Sentin8:Secrets), never in an auth-side table. Auth keeps this
--- table only for its OWN in-process workloads' historical rows; the schema
--- is CREATE-only (new platform, no migration).
-CREATE TABLE IF NOT EXISTS auth.m2m_dcr_credentials (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    service_name    TEXT NOT NULL,
-    sentin8_auth_base_url  TEXT NOT NULL,
-    client_id       TEXT NOT NULL,
-    client_secret   TEXT NOT NULL DEFAULT '',
-    auth_method     TEXT NOT NULL DEFAULT 'self_signed_tls_client_auth',
-    cert_pem        TEXT,
-    key_pem         TEXT,
-    scopes          TEXT[] NOT NULL DEFAULT '{}',
-    cert_thumbprint TEXT,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (service_name, sentin8_auth_base_url)
-);
-
--- Note: no RLS on this table - it's accessed by platform services
--- (bff, log-agent, etc.) using the platform DB role, not
--- tenant-scoped queries.
-
 -- ── M2M DCR scope grants (auth design §4.3c target state) ──
 -- Certificate-bound DCR: a `client_credentials`-only registration is
 -- accepted only when the TLS handshake carries an Acme-signed client
@@ -1990,7 +1964,6 @@ CREATE POLICY signing_keys_insert ON auth.signing_keys FOR INSERT
 -- Join tables (auth.user_roles, auth.group_members, auth.group_roles)
 -- have no org/env columns - they're protected transitively by the parent
 -- tables via EXISTS subquery RLS policies (see above).
--- auth.m2m_dcr_credentials is a platform-internal table - no RLS.
 
 ALTER TABLE auth.users FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth.sessions FORCE ROW LEVEL SECURITY;
@@ -2013,6 +1986,9 @@ ALTER TABLE auth.sso_sessions FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth.actor_events FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth.webhook_endpoints FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth.webhook_outbox FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth.role_nesting FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth.webhook_attempts FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth.actor_revocations FORCE ROW LEVEL SECURITY;
 
 -- ── Write policies (SEC-2.4.7) ──────────────────────────────────
 -- Every env-scoped auth table needs INSERT/UPDATE/DELETE policies. With
@@ -2108,22 +2084,68 @@ CREATE POLICY auth_role_nesting_write_policy ON auth.role_nesting
         )
     );
 
--- Actor revocations (no env column - platform-internal write path).
+-- Actor revocations (no env column - a jti-scoped platform revocation
+-- set, checked on every admin request before any tenant context exists).
+-- The row is platform-internal like `signing_keys`: only a SYSTEM-context
+-- caller may read or write it (hardening §3.22.5).
+ALTER TABLE auth.actor_revocations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS auth_actor_revocations_write_policy ON auth.actor_revocations;
+DROP POLICY IF EXISTS auth_actor_revocations_select_policy ON auth.actor_revocations;
+CREATE POLICY auth_actor_revocations_select_policy ON auth.actor_revocations
+    FOR SELECT USING (
+        sentin8_context_initialized()
+        AND sentin8_current_env_id() = '00000000-0000-0000-0000-000000000002'::uuid
+    );
 CREATE POLICY auth_actor_revocations_write_policy ON auth.actor_revocations
-    FOR ALL USING (true) WITH CHECK (true);
+    FOR ALL USING (
+        sentin8_context_initialized()
+        AND sentin8_current_env_id() = '00000000-0000-0000-0000-000000000002'::uuid
+    ) WITH CHECK (
+        sentin8_context_initialized()
+        AND sentin8_current_env_id() = '00000000-0000-0000-0000-000000000002'::uuid
+    );
 
--- Webhook attempts (delivery logs - written by the relay).
+-- Webhook attempts (delivery logs - written by the relay): gated on the
+-- attempt's outbox row's env, like `mfa_challenges` gates on its factor
+-- (hardening §3.22.5).
+ALTER TABLE auth.webhook_attempts ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS auth_webhook_attempts_write_policy ON auth.webhook_attempts;
+DROP POLICY IF EXISTS auth_webhook_attempts_select_policy ON auth.webhook_attempts;
+CREATE POLICY auth_webhook_attempts_select_policy ON auth.webhook_attempts
+    FOR SELECT USING (
+        sentin8_context_initialized()
+        AND (EXISTS (
+                SELECT 1 FROM auth.webhook_outbox o
+                WHERE o.id = auth.webhook_attempts.outbox_id
+                  AND o.env_id = sentin8_current_env_id()
+            )
+        )
+    );
 CREATE POLICY auth_webhook_attempts_write_policy ON auth.webhook_attempts
-    FOR ALL USING (true) WITH CHECK (true);
+    FOR ALL USING (
+        sentin8_context_initialized()
+        AND (EXISTS (
+                SELECT 1 FROM auth.webhook_outbox o
+                WHERE o.id = auth.webhook_attempts.outbox_id
+                  AND o.env_id = sentin8_current_env_id()
+            )
+        )
+    ) WITH CHECK (
+        sentin8_context_initialized()
+        AND (EXISTS (
+                SELECT 1 FROM auth.webhook_outbox o
+                WHERE o.id = auth.webhook_attempts.outbox_id
+                  AND o.env_id = sentin8_current_env_id()
+            )
+        )
+    );
 
 -- ── Grants ──
 
 -- sentin8_auth_service: DML on all auth tables.
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     auth.users, auth.sessions, auth.session_clients, auth.oauth_clients,
-    auth.api_keys, auth.m2m_dcr_credentials, auth.roles,
+    auth.api_keys, auth.roles,
     auth.user_roles, auth.groups, auth.group_members,
     auth.group_roles, auth.client_roles, auth.federated_credentials,
     auth.audit_events, auth.security_profiles, auth.mfa_factors,
@@ -2725,6 +2747,23 @@ BEGIN
 END;
 $fn$;
 
+-- The webhook relay has the same no-context problem: `webhook_outbox` and
+-- `webhook_attempts` are FORCE RLS on the env, and a bare-pool scan sees
+-- zero rows. This returns only the env UUIDs that have pending deliveries;
+-- the relay sets per-env context and drains each env's batch under it
+-- (hardening §3.22.5).
+CREATE OR REPLACE FUNCTION auth.auth_webhook_pending_envs()
+    RETURNS TABLE (env_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = auth, public, pg_temp AS $fn$
+BEGIN
+    RETURN QUERY
+        SELECT DISTINCT o.env_id FROM webhook_outbox o
+         WHERE o.delivered_at IS NULL
+           AND o.failed_at IS NULL
+           AND o.next_attempt_at <= now();
+END;
+$fn$;
+
 
 -- ── Schema grants (service-owned - the 2026-10-03 ownership pass) ─────
 -- This service's own schema: USAGE for its role (platform.sql no longer
@@ -2734,6 +2773,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON auth.outbox TO sentin8_auth_service;
 -- The post pusher enumerates envs through this SECURITY DEFINER helper
 -- (auth.post_outbox is FORCE RLS and the pusher has no context of its own).
 GRANT EXECUTE ON FUNCTION auth.auth_post_outbox_unpushed_envs() TO sentin8_auth_service;
+GRANT EXECUTE ON FUNCTION auth.auth_webhook_pending_envs() TO sentin8_auth_service;
 -- DCR gate table (read by the DCR endpoint on the pool role),
 -- the secondary auth-domain read surfaces, and the local audit journal.
 GRANT SELECT ON auth.m2m_scope_grants TO sentin8_auth_service;

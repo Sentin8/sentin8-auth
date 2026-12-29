@@ -179,7 +179,8 @@ certs/Auth-local identity, DB, Valkey, and the owner-API seeds only).
 7. **Actor tokens are time-boxed (≤ 3600s) and fully audited**; revocable
    by jti.
 8. **Signing keys are encrypted at rest**; a wrong/rotated master key
-   refuses boot.
+   refuses boot, and no signing or sealing path has a dev-key or
+   hardcoded-key fallback.
 9. No `unsafe` code in the service.
 10. **Session/grant/admin tenant resolution happens inside one
     transaction** (RLS context is transaction-local).

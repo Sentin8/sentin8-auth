@@ -82,37 +82,41 @@ pub struct Continuation {
     pub user_id: Option<Uuid>,
 }
 
-fn continuation_key() -> Vec<u8> {
+fn continuation_key() -> Option<Vec<u8>> {
     // Same key material as the /oauth/login context blobs (login_page.rs
-    // context_key): the master key posture (dev default when unset) is
-    // shared on purpose - one rotation surface for auth's HMAC blobs.
+    // context_key): one rotation surface for auth's HMAC blobs; `None`
+    // when SENTIN8_AUTH_MASTER_KEY is absent (fail closed).
     crate::login_page::context_key_public()
 }
 
 /// Build the signed continuation blob: `payload|sig` where the payload is
 /// `email|\u1|env_id|\u1|user_id-or-\u0null|\u1|exp`.
-fn sign_continuation(email: &str, env_id: Uuid, user_id: Option<Uuid>, exp: i64) -> String {
+///
+/// Returns `None` when the master key is absent - the caller answers 503
+/// rather than issue a token that cannot be verified.
+fn sign_continuation(email: &str, env_id: Uuid, user_id: Option<Uuid>, exp: i64) -> Option<String> {
+    let key = continuation_key()?;
     let user_part = user_id
         .map(|u| u.to_string())
         .unwrap_or_else(|| NULL_USER.to_string());
     let payload = format!("{email}\u{1}{env_id}\u{1}{user_part}\u{1}{exp}");
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&continuation_key())
-        .expect("HMAC accepts any key length");
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     use base64::Engine;
     let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    format!("{payload}|{sig}")
+    Some(format!("{payload}|{sig}"))
 }
 
 /// Verify + unpack a continuation blob. Returns `None` on any signature
 /// mismatch, malformed shape, or expiry (the caller treats it as an
 /// invalid identifier step - back to email entry).
 pub fn verify_continuation(blob: &str) -> Option<Continuation> {
+    let key = continuation_key()?;
     let (payload, sig) = blob.rsplit_once('|')?;
     use base64::Engine;
     let expected = {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&continuation_key())
-            .expect("HMAC accepts any key length");
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC accepts any key length");
         mac.update(payload.as_bytes());
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
     };
@@ -253,7 +257,12 @@ pub async fn identify(
         None => (None, vec!["password".to_string()], false),
     };
 
-    let continuation_token = sign_continuation(&email, env_id, user_id, exp);
+    let continuation_token = sign_continuation(&email, env_id, user_id, exp).ok_or_else(|| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "identifier-first sign-in is temporarily unavailable".to_string(),
+        )
+    })?;
 
     Ok(Json(IdentifyResponse {
         continuation_token,
@@ -268,10 +277,12 @@ mod tests {
     use super::*;
 
     fn roundtrip(user_id: Option<Uuid>) {
+        let _g = crate::login_page::test_lock();
+        std::env::set_var("SENTIN8_AUTH_MASTER_KEY", "test-context-key-material");
         let email = "user@example.test";
         let env_id = Uuid::new_v4();
         let exp = Utc::now().timestamp() + CONTINUATION_TTL_SECS;
-        let blob = sign_continuation(email, env_id, user_id, exp);
+        let blob = sign_continuation(email, env_id, user_id, exp).expect("continuation signs");
         let c = verify_continuation(&blob).expect("valid blob verifies");
         assert_eq!(c.email, email);
         assert_eq!(c.env_id, env_id);
@@ -290,24 +301,42 @@ mod tests {
 
     #[test]
     fn continuation_tamper_rejected() {
+        let _g = crate::login_page::test_lock();
+        std::env::set_var("SENTIN8_AUTH_MASTER_KEY", "test-context-key-material");
         let blob = sign_continuation(
             "user@example.test",
             Uuid::new_v4(),
             Some(Uuid::new_v4()),
             Utc::now().timestamp() + CONTINUATION_TTL_SECS,
-        );
+        )
+        .expect("continuation signs");
         let tampered = format!("{}x", blob.trim_end_matches('0'));
         assert!(verify_continuation(&tampered).is_none());
     }
 
     #[test]
     fn continuation_expiry_rejected() {
+        let _g = crate::login_page::test_lock();
+        std::env::set_var("SENTIN8_AUTH_MASTER_KEY", "test-context-key-material");
         let blob = sign_continuation(
             "user@example.test",
             Uuid::new_v4(),
             None,
             Utc::now().timestamp() - 1,
-        );
+        )
+        .expect("continuation signs");
         assert!(verify_continuation(&blob).is_none());
+    }
+
+    #[test]
+    fn continuation_fails_closed_without_the_master_key() {
+        let _g = crate::login_page::test_lock();
+        std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
+        assert!(
+            sign_continuation("user@example.test", Uuid::new_v4(), None, i64::MAX).is_none(),
+            "no master key must not sign a continuation"
+        );
+        assert!(verify_continuation("payload|sig").is_none());
+        std::env::set_var("SENTIN8_AUTH_MASTER_KEY", "test-context-key-material");
     }
 }

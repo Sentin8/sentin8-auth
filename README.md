@@ -233,7 +233,9 @@ Route inventory with per-family spec anchors: `DESIGN.md` §10.
 - **TOTP secrets encrypted, not hashed** (RFC 6238 §5.1 requires
   symmetric verification; drift-window re-generation needs the secret).
   AES-256-GCM envelope encryption with the platform master key is the
-  compromise, with a dev-only deterministic key escape hatch for tests.
+  compromise; the service refuses to sign or seal without
+  `SENTIN8_AUTH_MASTER_KEY` (tests supply their own key - there is no
+  dev-key or hardcoded fallback).
 - **Passkeys and passwords coexist.** WebAuthn is offered as an
   authentication factor, not a replacement - enterprise users may be
   behind IdPs without passkey support; MFA (TOTP) covers the

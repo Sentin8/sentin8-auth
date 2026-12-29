@@ -520,21 +520,35 @@ pub async fn require_sentin8or_access_mode(
 
 /// Check whether a token `jti` has been revoked as an actor token
 /// (`actor_revocations`).
+///
 async fn is_actor_token_revoked(pool: &sqlx::PgPool, jti: &str) -> bool {
     if jti.is_empty() {
         return false;
     }
-    sqlx::query_scalar(
+    // `actor_revocations` is FORCE RLS under the SYSTEM-env context
+    // (hardening §3.22.5). The check runs before any tenant context
+    // exists, so it opens a transaction and sets the SYSTEM context on the
+    // same connection (`set_config(..., true)` is transaction-local).
+    let Ok(mut tx) = pool.begin().await else {
+        return false;
+    };
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(sentin8::config::SYSTEM_ENV_ID)
+        .execute(&mut *tx)
+        .await;
+    let revoked = sqlx::query_scalar::<_, bool>(
         r#"SELECT EXISTS(
                SELECT 1 FROM actor_revocations WHERE token_id::text = $1
            )"#,
     )
     .bind(jti)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await
     .ok()
     .flatten()
-    .unwrap_or(false)
+    .unwrap_or(false);
+    let _ = tx.rollback().await;
+    revoked
 }
 
 /// backstop check for the route-guard middleware:

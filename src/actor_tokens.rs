@@ -420,13 +420,25 @@ pub async fn revoke_actor_token(
     let _auth =
         crate::sentin8or_auth::require_sentin8or_access_write(&state, &headers, None).await?;
     // Mark the token as revoked in the audit table and add to a revocation set.
+    // Both tables are FORCE RLS: the revocation record is gated on the SYSTEM
+    // env context (hardening §3.22.5), so both statements run in one
+    // transaction with the SYSTEM context set on the same connection.
+    let mut tx = state
+        .pool
+        .begin()
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = sqlx::query("SELECT sentin8_set_tenant_context($1)")
+        .bind(crate::config::SYSTEM_ENV_ID)
+        .execute(&mut *tx)
+        .await;
     let result = sqlx::query!(
         r#"UPDATE actor_events
            SET action = 'revoke'
            WHERE token_id = $1 AND action = 'issue'"#,
         req.token_id,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
@@ -436,9 +448,10 @@ pub async fn revoke_actor_token(
            ON CONFLICT DO NOTHING"#,
         req.token_id,
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let _ = tx.commit().await;
 
     if result.rows_affected() == 0 {
         return Err((StatusCode::NOT_FOUND, "actor token not found".into()));

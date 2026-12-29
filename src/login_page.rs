@@ -95,31 +95,55 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     }
     acc == 0
 }
-/// The signing key for the context blob: the platform master key when
-/// configured; the same dev-insecure fallback JWKS sealing uses.
-fn context_key() -> Vec<u8> {
+/// The context signing key: `SENTIN8_AUTH_MASTER_KEY` only (DESIGN.md §5).
+///
+/// Returns `None` when the master key is absent - the context blob is an
+/// HMAC over a client-controlled OAuth request, so a hardcoded or dev-key
+/// fallback would let anyone forge a login context. Callers fail closed
+/// (no form rendered, no context accepted) instead of signing with it.
+fn context_key() -> Option<Vec<u8>> {
     let k = std::env::var("SENTIN8_AUTH_MASTER_KEY").unwrap_or_default();
-    if !k.is_empty() {
-        return k.into_bytes();
+    if k.is_empty() {
+        return None;
     }
-    let dev = std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").unwrap_or_default();
-    if !dev.is_empty() {
-        return dev.into_bytes();
-    }
-    // Local dev default (matches the dev-insecure posture of a fleet
-    // started without a master key - production sets the master key).
-    b"sentin8-auth-dev-context-key".to_vec()
+    Some(k.into_bytes())
+}
+
+/// Unit-test-only context key - the tests set `SENTIN8_AUTH_MASTER_KEY` to
+/// this value while holding [`test_lock`], never a production fallback.
+#[cfg(test)]
+const TEST_MASTER_KEY: &str = "test-context-key-material";
+
+/// Process-wide lock for every test that mutates `SENTIN8_AUTH_MASTER_KEY`
+/// (login_page + identify share the variable).
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+/// Set the test master key (call while holding [`test_lock`]).
+#[cfg(test)]
+fn test_context_key() {
+    std::env::set_var("SENTIN8_AUTH_MASTER_KEY", TEST_MASTER_KEY);
 }
 
 /// The HMAC key material shared by every auth-signed blob (the `/oauth/login`
 /// context blobs and the continuation tokens). One rotation
-/// surface - `SENTIN8_AUTH_MASTER_KEY` re-signs both.
-pub fn context_key_public() -> Vec<u8> {
+/// surface - `SENTIN8_AUTH_MASTER_KEY` re-signs both; `None` when the key
+/// is absent.
+pub fn context_key_public() -> Option<Vec<u8>> {
     context_key()
 }
 
 /// Build the signed context blob: `payload|exp|hex(hmac)`.
-fn sign_context(query: &LoginContextQuery) -> String {
+///
+/// Returns `None` when the master key is absent - the caller answers 503
+/// rather than render a form whose context cannot be trusted.
+fn sign_context(query: &LoginContextQuery) -> Option<String> {
+    let key = context_key()?;
     let exp = (Utc::now() + Duration::seconds(CONTEXT_TTL_SECS)).timestamp();
     let payload = format!(
         "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
@@ -135,22 +159,22 @@ fn sign_context(query: &LoginContextQuery) -> String {
         query.acr_values.as_deref().unwrap_or(""),
         exp,
     );
-    let mut mac =
-        <Hmac<Sha256> as Mac>::new_from_slice(&context_key()).expect("HMAC accepts any key length");
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     use base64::Engine;
     let sig = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-    format!("{payload}|{sig}")
+    Some(format!("{payload}|{sig}"))
 }
 
 /// Verify + unpack a context blob. Returns None on any mismatch (the
 /// caller re-renders the form with an error).
 fn verify_context(blob: &str) -> Option<LoginContextQuery> {
+    let key = context_key()?;
     let (payload, sig) = blob.rsplit_once('|')?;
     use base64::Engine;
     let expected = {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&context_key())
-            .expect("HMAC accepts any key length");
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC accepts any key length");
         mac.update(payload.as_bytes());
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
     };
@@ -532,10 +556,21 @@ pub async fn login_page(
     State(_state): State<AppState>,
     Query(q): Query<LoginContextQuery>,
 ) -> Response {
+    let Some(ctx) = sign_context(&q) else {
+        tracing::error!(
+            "auth: SENTIN8_AUTH_MASTER_KEY is not set - refusing to render a login context"
+        );
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            "<html><body><p>Sign-in is temporarily unavailable.</p></body></html>",
+        )
+            .into_response();
+    };
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-        render_page(&sign_context(&q), None),
+        render_page(&ctx, None),
     )
         .into_response()
 }
@@ -818,10 +853,18 @@ mod tests {
         }
     }
 
+    /// The master-key tests mutate process env; run them one at a time
+    /// (Rust test threads otherwise race on the variable).
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        test_lock()
+    }
+
     #[test]
     fn context_roundtrip() {
+        let _g = env_lock();
+        test_context_key();
         let q = sample_query();
-        let blob = sign_context(&q);
+        let blob = sign_context(&q).expect("context signs with the master key");
         let back = verify_context(&blob).expect("roundtrip verifies");
         assert_eq!(back.client_id, "client-1");
         assert_eq!(back.state, "st");
@@ -830,7 +873,9 @@ mod tests {
 
     #[test]
     fn context_tamper_rejected() {
-        let blob = sign_context(&sample_query());
+        let _g = env_lock();
+        test_context_key();
+        let blob = sign_context(&sample_query()).expect("context signs");
         let tampered = format!(
             "{}x",
             blob.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == b'=' as char)
@@ -845,6 +890,19 @@ mod tests {
             verify_context(&forged).is_none(),
             "payload tamper must fail"
         );
+    }
+
+    #[test]
+    fn context_signing_fails_closed_without_the_master_key() {
+        // No env fallback (dev-insecure key or a literal default): an
+        // absent master key refuses to sign or verify (DESIGN.md §5).
+        let _g = env_lock();
+        std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
+        std::env::set_var("SENTIN8_AUTH_DEV_INSECURE_KEY", "1");
+        assert!(sign_context(&sample_query()).is_none());
+        assert!(verify_context("payload|sig").is_none());
+        std::env::remove_var("SENTIN8_AUTH_DEV_INSECURE_KEY");
+        test_context_key();
     }
 
     #[test]

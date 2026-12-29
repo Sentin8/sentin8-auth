@@ -131,9 +131,8 @@ pub fn resolve_signing_family(stored: &str) -> &str {
 
 /// Load the AES-256-GCM master key for at-rest key encryption.
 ///
-/// Returns `None` when `SENTIN8_AUTH_MASTER_KEY` is unset - callers decide
-/// fail-closed behavior (integration-test mode falls back to a deterministic
-/// dev key with a loud warning).
+/// Returns `None` when `SENTIN8_AUTH_MASTER_KEY` is unset - callers fail
+/// closed (DESIGN.md §5, invariant 6).
 /// Handle master key.
 pub fn master_key() -> Option<sentin8::crypto::MasterKey> {
     sentin8::crypto::MasterKey::from_base64(
@@ -143,28 +142,14 @@ pub fn master_key() -> Option<sentin8::crypto::MasterKey> {
     .flatten()
 }
 
-/// Whether the process runs with a deliberately insecure dev/test key.
-fn dev_master_key_enabled() -> bool {
-    std::env::var("SENTIN8_AUTH_DEV_INSECURE_KEY").is_ok()
-}
-
-/// The master key to use, or a deterministic dev key in test mode.
+/// The master key to use, or an explicit error.
 ///
-/// Fail-closed rule (design ): without `SENTIN8_AUTH_MASTER_KEY` the
-/// service refuses to persist or read real key material - unless
-/// `SENTIN8_AUTH_DEV_INSECURE_KEY` is set (CI/integration tests only).
+/// Fail-closed rule (DESIGN.md §5): without `SENTIN8_AUTH_MASTER_KEY` the
+/// service refuses to persist or read real key material. There is no
+/// deterministic dev fallback - tests set `SENTIN8_AUTH_MASTER_KEY`.
 fn require_master_key() -> Result<sentin8::crypto::MasterKey, String> {
     if let Some(k) = master_key() {
         return Ok(k);
-    }
-    if dev_master_key_enabled() {
-        tracing::warn!(
-            "SENTIN8_AUTH_MASTER_KEY is not set - using a DETERMINISTIC DEV KEY. \
-             Never run production this way (set SENTIN8_AUTH_DEV_INSECURE_KEY only in tests)."
-        );
-        return Ok(sentin8::crypto::derive_key(
-            b"sentin8-auth-dev-insecure-key",
-        ));
     }
     Err(
         "SENTIN8_AUTH_MASTER_KEY is not set (base64, 32 bytes) - refusing to \
@@ -2246,22 +2231,16 @@ mod tests {
 
     #[test]
     fn master_key_env_rules() {
-        // Without env vars, master_key is None (fail-closed) -
-        // require_master_key errors unless the dev flag is set. Both vars
-        // are cleared first so an ambient dev flag (CI test runs) doesn't
-        // skew the assertions.
+        // Without the master key, both accessors fail closed - there is no
+        // dev-insecure fallback and no deterministic key (DESIGN.md §5).
         std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
-        std::env::remove_var("SENTIN8_AUTH_DEV_INSECURE_KEY");
         assert!(master_key().is_none());
         assert!(require_master_key().is_err());
-
-        std::env::set_var("SENTIN8_AUTH_DEV_INSECURE_KEY", "1");
-        assert!(require_master_key().is_ok());
-        std::env::remove_var("SENTIN8_AUTH_DEV_INSECURE_KEY");
 
         let b64 = base64::engine::general_purpose::STANDARD.encode([3u8; 32]);
         std::env::set_var("SENTIN8_AUTH_MASTER_KEY", &b64);
         assert!(master_key().is_some());
+        assert!(require_master_key().is_ok());
         std::env::remove_var("SENTIN8_AUTH_MASTER_KEY");
     }
 
