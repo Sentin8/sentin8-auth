@@ -8,20 +8,21 @@
 //! of private key material (AES-256-GCM at-rest sealing).
 //!
 //! Auth loads signing keys from the database at startup (or generates and
-//! persists new ones on first run) based on `SENTIN8_TLS_PQ_MODE`:
+//! persists new ones on first run) based on `SENTIN8_AUTH_SIGNING_ALG`
+//! (DESIGN §9a.9a - the signing family is its own selection, independent of
+//! the `SENTIN8_TLS_PQ_MODE` transport posture):
 //!
-//! | Mode | Signing algorithm | JWKS `alg` | Use case |
+//! | `SENTIN8_AUTH_SIGNING_ALG` | Signing algorithm | JWKS `alg` | Use case |
 //! |-------------|-------------------|------------|-----------------------------|
-//! | `exclusive` | ML-DSA-65 | `MLDSA65` | Default - post-quantum |
-//! | `hybrid` | ML-DSA-65 | `MLDSA65` | PQ-preferred |
-//! | `classical` | RS256 | `RS256` | Emergency rollback |
+//! | `MLDSA65` | ML-DSA-65 | `MLDSA65` | Post-quantum (platform-owned relying parties) |
+//! | unset / `RS256` | RS256 | `RS256` | Default - every standard OIDC relying party |
 //!
 //! JWT signing for ML-DSA-65 is done manually (the `jsonwebtoken` crate does
 //! not support ML-DSA). RS256 signing uses `jsonwebtoken` as before.
 //!
 //! Verification accepts **ML-DSA-65, RS256, and ES256**
 //! regardless of mode, resolved by `kid` across **all persisted keys** -
-//! tokens issued before a rotation or mode switch remain valid until they
+//! tokens issued before a rotation or family switch remain valid until they
 //! expire, and the JWKS publishes every persisted key (rotation overlap).
 //!
 //! Private key material is stored encrypted with AES-256-GCM (envelope
@@ -81,14 +82,28 @@ async fn rotation_tick(pool: &sqlx::PgPool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reads `SENTIN8_TLS_PQ_MODE` (default: `exclusive`).
-fn pq_mode() -> String {
-    std::env::var("SENTIN8_TLS_PQ_MODE").unwrap_or_else(|_| "exclusive".to_string())
+/// Reads the SIGNING family posture (`SENTIN8_AUTH_SIGNING_ALG`, default
+/// `RS256`).
+///
+/// The signing family is its own selection (DESIGN §9a.9a): it is NOT
+/// derived from `SENTIN8_TLS_PQ_MODE`, which selects only the key-exchange
+/// groups and TLS versions of a listener. `RS256` is the default because it
+/// is the family every standard OIDC relying party (authlib, Go, Java) can
+/// verify; an internal deployment whose relying parties are platform-owned
+/// sets `SENTIN8_AUTH_SIGNING_ALG=MLDSA65` to get post-quantum tokens.
+fn signing_posture() -> String {
+    let raw = std::env::var("SENTIN8_AUTH_SIGNING_ALG").unwrap_or_default();
+    let t = raw.trim().to_ascii_uppercase();
+    if t == "MLDSA65" {
+        "MLDSA65".to_string()
+    } else {
+        "RS256".to_string()
+    }
 }
 
 /// Whether ML-DSA-65 is the active signing algorithm.
 fn is_pq_mode() -> bool {
-    pq_mode() != "classical"
+    signing_posture() == "MLDSA65"
 }
 
 /// The algorithm name to advertise in JWT headers and OIDC discovery.

@@ -833,9 +833,9 @@ async fn jwks_endpoint_serves_signing_keys() {
 
     assert!(json["keys"].is_array());
     assert!(!json["keys"].as_array().unwrap().is_empty());
-    // The active algorithm depends on SENTIN8_TLS_PQ_MODE (default:
-    // exclusive → ML-DSA-65/MLWE; classical → RS256/RSA). Assert the
-    // document is self-consistent instead of hardcoding one mode.
+    // The active algorithm depends on SENTIN8_AUTH_SIGNING_ALG (DESIGN
+    // §9a.9a; default RS256 → RSA). Assert the document is
+    // self-consistent instead of hardcoding one family.
     let kty = json["keys"][0]["kty"].as_str().unwrap_or_default();
     let alg = json["keys"][0]["alg"].as_str().unwrap_or_default();
     match (kty, alg) {

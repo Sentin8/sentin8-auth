@@ -6562,7 +6562,7 @@ async fn handle_code_exchange(
 
     // Per-tenant signing family (DESIGN §9a.9) - the caller's env-resolved
     // profile picks which persisted key family signs this exchange's
-    // tokens. Empty = process default (SENTIN8_TLS_PQ_MODE).
+    // tokens. Empty = the process default (`SENTIN8_AUTH_SIGNING_ALG`).
     let signing_alg = profile.signing_alg.clone();
 
     let user_id: Uuid = code_data["user_id"]
