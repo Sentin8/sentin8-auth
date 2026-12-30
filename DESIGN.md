@@ -2750,9 +2750,14 @@ inline JSON body:
   must fall through to the standard DPoP proof verification
   (htu/ath/jkt) - the reject 'certificate identity is not a
   platform workload' answers a conformance client, not a forgery,
-  and the cross cell's userinfo 401 was exactly that defect. Only
-  the `x5t#S256`-bound branch keeps its absolute thumbprint
-  equality (a cert-bound token demands its own certificate).
+  and the cross cell's userinfo 401 was exactly that defect. The
+  `x5t#S256`-bound branch keeps absolute thumbprint equality for
+  NON-WORKLOAD certificates (a cert-bound token presented with a
+  conformance client certificate still rejects), and admits an enrolled
+  `m2m-*` workload certificate exactly as the `jkt` branch does
+  (DPoPRS-1 - Shield's RoleResolver verifying a forwarded cert-bound
+  delegated token presents its own `{service}-tls` certificate and
+  cannot hold the BFF's delegator key).
 - **The require-dpop gate (holder-of-key).** Under
   `require_dpop=true` (the FAPI2-SP/sender-constrain=dpop posture), a
   token-exchange WITHOUT a live DPoP proof AND without a pre-bound

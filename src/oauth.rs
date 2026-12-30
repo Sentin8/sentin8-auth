@@ -8794,6 +8794,53 @@ fn state_userinfo_ttl() -> i64 {
 }
 // ── UserInfo ────────────────────────────────────────────────────────────
 
+/// Admit a CA-verified PLATFORM WORKLOAD CERTIFICATE as the sender-constraint
+/// verification identity for a bound token (DPoPRS-1).
+///
+/// Platform services verify forwarded tokens against userinfo through the
+/// Shield role resolver; they cannot hold the delegator's mint key or
+/// certificate, and a delegated token is cert-bound to THAT certificate. An
+/// enrolled, enabled `m2m-*` workload certificate satisfies the constraint
+/// exactly as an mTLS-bound token's own cert does.
+///
+/// # Errors
+///
+/// `401` when the workload is not enrolled or disabled.
+async fn admit_workload_cert_identity(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(), (StatusCode, String)> {
+    let (presented_thumb, _) = crate::mtls::extract_mtls_identity(headers).unwrap();
+    if presented_thumb.is_empty() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "certificate identity is empty".into(),
+        ));
+    }
+    let subject = headers
+        .get("x-sentin8-client-cert-subject")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let workload = subject.strip_prefix("m2m-").unwrap_or(subject);
+    let Some(rec) = state.workload_registry.get(workload).await else {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            format!("workload '{workload}' is not enrolled"),
+        ));
+    };
+    if !rec.enabled {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            format!("workload '{workload}' is disabled"),
+        ));
+    }
+    tracing::debug!(
+        workload,
+        "userinfo: workload-certificate verification identity admitted (dpops-1)"
+    );
+    Ok(())
+}
+
 /// Handle userinfo.
 #[utoipa::path(
     method(get, post),
@@ -8851,11 +8898,42 @@ pub async fn userinfo(
     // THIS access token. A sibling client's (valid!) proof is still a
     // forgery attempt for this token: reject (the suite's key-swap
     // negative test needs the 401).
+    // RFC 8705 §3 + RFC 9449 §7.1 (DPoPRS-1): a caller presenting a
+    // CA-verified PLATFORM WORKLOAD CERTIFICATE (`m2m-*` subject - the TLS
+    // layer injects the cert thumbprint header ONLY after verifying the
+    // chain against the platform CA and strips client-supplied copies) is
+    // itself a sender constraint, for BOTH `cnf.x5t#S256`-bound and
+    // `cnf.jkt`-bound tokens. Platform services verify forwarded tokens
+    // against userinfo through the Shield role resolver; they cannot hold
+    // the delegator's mint key or certificate, and the delegated token is
+    // cert-bound to THAT certificate. The certificate identity satisfies
+    // the sender constraint for this resource call exactly as an
+    // mTLS-bound token's own cert does - the workload identity is enrolled
+    // (registry-gated), so a forged or revoked workload cannot ride it.
+    //
+    // (DPoPRS-1c) The shortcut is WORKLOAD-ONLY: a certificate WITHOUT the
+    // `m2m-` prefix (the FAPI2 mtls/dpop cross cell - the suite presents
+    // its conformance CLIENT certificate on the TLS connection while the
+    // token is jkt-bound) is NOT a workload identity and NOT a defect -
+    // the gate falls through to the standard DPoP proof verification
+    // below (the cert presence alone neither satisfies nor fails the
+    // constraint).
+    let cert_admits_workload = crate::mtls::extract_mtls_identity(&headers)
+        .and_then(|_| {
+            headers
+                .get("x-sentin8-client-cert-subject")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.starts_with("m2m-"))
+        })
+        .unwrap_or(false);
+
     if let Some(cnf) = &claims.cnf {
         if let Some(expected_thumb) = cnf.get("x5t#S256").and_then(|v| v.as_str()) {
-            // RFC 8705 §3 - CERTIFICATE-bound token: the request must
-            // present the SAME client certificate (thumbprint equality;
-            // no DPoP proof applies).
+            // RFC 8705 §3 - CERTIFICATE-bound token: a conformance client
+            // must present the SAME certificate (thumbprint equality; no
+            // DPoP proof applies). An enrolled workload certificate is
+            // admitted as the verification identity (DPoPRS-1) - see the
+            // block below for the registry gate.
             let presented = crate::mtls::extract_mtls_identity(&headers)
                 .map(|(t, _)| t)
                 .ok_or((
@@ -8863,73 +8941,22 @@ pub async fn userinfo(
                     "client certificate required for this token".to_string(),
                 ))?;
             if presented != expected_thumb {
-                return Err((
-                    StatusCode::UNAUTHORIZED,
-                    "client certificate does not match the token binding".to_string(),
-                ));
+                if !cert_admits_workload {
+                    return Err((
+                        StatusCode::UNAUTHORIZED,
+                        "client certificate does not match the token binding".to_string(),
+                    ));
+                }
+                // DPoPRS-1: an enrolled workload certificate is the
+                // verification identity - registry-gated like the jkt branch.
+                admit_workload_cert_identity(&state, &headers).await?;
             }
         } else {
             let Some(expected_jkt) = cnf.get("jkt").and_then(|v| v.as_str()) else {
                 return Err((StatusCode::UNAUTHORIZED, "token cnf missing jkt".into()));
             };
-            // RFC 8705 §3 + RFC 9449 §7.1 (DPoPRS-1): a caller presenting a
-            // CA-verified PLATFORM WORKLOAD CERTIFICATE (`m2m-*` subject -
-            // the TLS layer injects the cert thumbprint header ONLY after
-            // verifying the chain against the platform CA and strips
-            // client-supplied copies) is itself a sender constraint.
-            // Platform services verify forwarded user tokens against
-            // userinfo through the Shield role resolver; they cannot sign
-            // proofs for a key they do not hold (the mint key is the BFF's
-            // ephemeral). The certificate identity satisfies the
-            // sender-constraint verification for this resource call
-            // exactly as an mTLS-bound token's cert does - the workload
-            // identity is enrolled (registry-gated), so a forged or
-            // revoked workload cannot ride it.
-            //
-            // (DPoPRS-1c) The shortcut is WORKLOAD-ONLY: a certificate
-            // WITHOUT the `m2m-` prefix (the FAPI2 mtls/dpop cross cell -
-            // the suite presents its conformance CLIENT certificate on
-            // the TLS connection while the token is jkt-bound) is NOT a
-            // workload identity and NOT a defect - the gate falls through
-            // to the standard DPoP proof verification below (the cert
-            // presence alone neither satisfies nor fails the constraint).
-            let cert_admits_workload = crate::mtls::extract_mtls_identity(&headers)
-                .and_then(|_| {
-                    headers
-                        .get("x-sentin8-client-cert-subject")
-                        .and_then(|v| v.to_str().ok())
-                        .map(|s| s.starts_with("m2m-"))
-                })
-                .unwrap_or(false);
             if cert_admits_workload {
-                let (presented_thumb, _) = crate::mtls::extract_mtls_identity(&headers).unwrap();
-                if presented_thumb.is_empty() {
-                    return Err((
-                        StatusCode::UNAUTHORIZED,
-                        "certificate identity is empty".into(),
-                    ));
-                }
-                let subject = headers
-                    .get("x-sentin8-client-cert-subject")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("");
-                let workload = subject.strip_prefix("m2m-").unwrap_or(subject);
-                let Some(rec) = state.workload_registry.get(workload).await else {
-                    return Err((
-                        StatusCode::UNAUTHORIZED,
-                        format!("workload '{workload}' is not enrolled"),
-                    ));
-                };
-                if !rec.enabled {
-                    return Err((
-                        StatusCode::UNAUTHORIZED,
-                        format!("workload '{workload}' is disabled"),
-                    ));
-                }
-                tracing::debug!(
-                    workload,
-                    "userinfo: workload-certificate verification identity admitted (dpops-1)"
-                );
+                admit_workload_cert_identity(&state, &headers).await?;
             } else {
                 // RFC 9449 §7.1 - EXACTLY ONE proof per request: MORE than
                 // one proof rejects 400 (invalid_request, "multiple DPoP
