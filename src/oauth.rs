@@ -5350,7 +5350,12 @@ pub struct AuthorizeContinueRequest {
     pub code_challenge: Option<String>,
     /// user identifier.
     pub user_id: Uuid,
-    /// The session token.
+    /// The session token - a FALLBACK for a caller that sends neither the
+    /// `__session` cookie nor a Bearer token (hardening §3.23.10). The
+    /// hosted UI authenticates by cookie, so the field must be optional:
+    /// a required field rejects the cookie-authenticated body with 422
+    /// before the handler runs.
+    #[serde(default)]
     pub session_token: String,
     /// OIDC nonce - bound into the ID token.
     #[serde(default)]
@@ -11658,3 +11663,44 @@ fn generate_user_code() -> String {
     format!("{part1}-{part2}")
 }
 use crate::sessions::Session;
+
+#[cfg(test)]
+mod tests {
+    use super::AuthorizeContinueRequest;
+
+    /// The hosted UI authenticates authorize/continue with the `__session`
+    /// cookie and sends NO body session token (hardening §3.23.10 makes the
+    /// body token a fallback only). A required `session_token` field would
+    /// reject that body with 422 before the handler ever runs - the sign-in
+    /// chain would hang on the sign-in page.
+    #[test]
+    fn authorize_continue_accepts_a_cookie_authenticated_body() {
+        let body = serde_json::json!({
+            "client_id": "c",
+            "redirect_uri": "https://bff.example/auth/callback",
+            "scope": "openid",
+            "state": "https://app.example",
+            "user_id": "00000000-0000-0000-0000-000000000000",
+        });
+        let parsed: AuthorizeContinueRequest =
+            serde_json::from_value(body).expect("the cookie-authenticated body parses");
+        assert_eq!(parsed.session_token, "");
+    }
+
+    /// The body token remains accepted as the fallback the conformance rig
+    /// and a non-cookie caller use.
+    #[test]
+    fn authorize_continue_still_accepts_a_body_token() {
+        let body = serde_json::json!({
+            "client_id": "c",
+            "redirect_uri": "https://bff.example/auth/callback",
+            "scope": "openid",
+            "state": "s",
+            "user_id": "00000000-0000-0000-0000-000000000000",
+            "session_token": "tok",
+        });
+        let parsed: AuthorizeContinueRequest =
+            serde_json::from_value(body).expect("the body-token shape parses");
+        assert_eq!(parsed.session_token, "tok");
+    }
+}
