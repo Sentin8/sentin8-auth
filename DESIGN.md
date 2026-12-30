@@ -1715,6 +1715,21 @@ Consequence for the seeded fleet: `classical` dev trees publish RSA keys
 and advertise `RS256` automatically, so a plain OIDC relying party can
 verify the id_token without a per-tenant configuration step.
 
+**The signing family is its own selection, not the transport mode's.**
+The `mode` term above is the SIGNING family selection, which is
+independent of `SENTIN8_TLS_PQ_MODE`: the TLS knob selects key-exchange
+groups and TLS versions for a listener and nothing about certificates
+(acme DESIGN §4.1d) or tokens. `active_signing_alg()` resolves the
+signing family from the SIGNING posture: the fleet's `SENTIN8_AUTH_SIGNING_ALG`
+override when set (`MLDSA65` or `RS256`), else `RS256` - the family every
+standard OIDC relying party (authlib, Go, Java) can verify. An internal
+deployment whose relying parties are platform-owned can set
+`SENTIN8_AUTH_SIGNING_ALG=MLDSA65` and get PQ tokens end to end without
+touching any certificate family; a browser or conformance rig keeps the
+default. `resolve_signing_family(stored)` remains the single resolution
+point for the per-env override, and the per-env `signing_alg` pin stays a
+first-class operator decision.
+
 
 ### 9a.11 Warning-zero posture (suite WARNING classes → root fixes)
 
