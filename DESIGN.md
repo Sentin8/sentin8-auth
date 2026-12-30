@@ -459,7 +459,12 @@ session). On token issuance both keys are deleted (single-use).
   `['sentin8:sys:admin']` (the `is_platform_admin` marker scope); all
   other scopes come from NESTED service-admin roles. The seed NEVER
   empties that permission set - the bootstrap admin would lose platform
-  admin on a fresh install.
+  admin on a fresh install. Runtime-registered service-admin roles
+  (`sys.vertical_admin_scopes`) reach the nesting through
+  `sentin8-cli vertical enroll`, which upserts each role into the
+  SYSTEM realm and inserts the `sentin8:sys:admin -> <role>` edge - the
+  seed nests the platform core roles, enroll nests every service that
+  self-describes afterwards.
 
 ## 4. API Surface
 
@@ -958,7 +963,10 @@ The consent page URL carries no session credential.
     `update_group`, `add_client_role`, `provision_role_nesting`,
     `provision_group_role`, `provision_user_role`) refuse to attach or nest
     an operator-only role for a non-platform-admin. `init.sql` removes the
-    tenant-realm copies and the leaked nesting edges on re-apply.
+    tenant-realm copies and the leaked nesting edges on re-apply. Enroll
+    narrows the same boundary from the other side: it nests runtime
+    service-admin roles under `sentin8:sys:admin` in the SYSTEM realm only
+    and never under a tenant role.
 22. **Only the marker is a platform-admin bypass** (hardening §3.23.6):
     the admin pre-filter accepts `sentin8:auth:admin:read|write` and the
     `sentin8:sys:admin` marker; `sentin8:sys:org:admin` and

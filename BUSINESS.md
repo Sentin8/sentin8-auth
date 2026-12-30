@@ -197,6 +197,11 @@ certs/Auth-local identity, DB, Valkey, and the owner-API seeds only).
     key** - replayed or cross-client proofs are rejected.
 16. **Client registration secrets appear exactly once** (at registration
     time) and are never echoed back by reads or logged.
+17. **The operator chain owns every service-admin scope** - the
+    platform-admin marker (`sentin8:sys:admin`) inherits each
+    runtime-registered service-admin role (nested by `vertical enroll`
+    into the SYSTEM realm), while tenant roles never carry an operator
+    marker or fleet-operator scope.
 
 ## 6. Target-User Roles & Use Cases
 
