@@ -1780,8 +1780,9 @@ pub struct JwksResponse {
 
 /// A single JSON Web Key.
 ///
-/// In PQ mode: `kty: "MLWE"`, `alg: "MLDSA65"`, `x` = base64url public key.
-/// In classical mode: `kty: "RSA"`, `alg: "RS256"`, `n`/`e` = RSA components.
+/// In the PQ signing family: `kty: "MLWE"`, `alg: "MLDSA65"`, `x` =
+/// base64url public key. In the RS256 family (the default): `kty: "RSA"`,
+/// `alg: "RS256"`, `n`/`e` = RSA components.
 #[derive(Serialize, utoipa::ToSchema)]
 /// The jwk type.
 pub struct Jwk {

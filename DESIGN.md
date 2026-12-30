@@ -1187,12 +1187,12 @@ graph TD
    task; the rig runbook's "ingress reachability" section documents the
    path and the verification - an in-box hairpin probe is NOT a valid
    reachability verdict).
-3. **Suite-visible posture (classical mode)** - the rig environment
-   sets `SENTIN8_TLS_PQ_MODE=classical` (TLS 1.2/1.3 + RSA/ECDSA certs,
-   JWT signing RS256) because the suite's Java client cannot speak the
-   platform's post-quantum-only TLS or verify ML-DSA-65 JOSE. The
-   production posture (exclusive PQ) is unchanged; classical mode is the
-   suite-compatible lens over the same protocol logic.
+3. **Suite-visible posture** - the suite's Java client cannot verify
+   ML-DSA-65 JOSE, so the rig runs the default RS256 signing family
+   (`SENTIN8_AUTH_SIGNING_ALG` unset). The FAPI cipher profile applies and
+   the RFC 8705 self-signed client-cert surface is enabled. The transport
+   is TLS 1.3 only (`exclusive` internal, `hybrid` edge - there is no
+   classical transport mode).
 4. **Conformance clients** - registered through the DCR endpoint (for
    Dynamic OP runs) or admin API: `client_secret_basic`,
    `client_secret_post`, `private_key_jwt` (RFC 7523), `tls_client_auth`
